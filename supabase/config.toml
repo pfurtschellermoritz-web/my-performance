@@ -1,0 +1,25 @@
+# Supabase Edge Functions Konfiguration fuer Strava (my-performance)
+# Hinweis: Die drei App-Funktionen pruefen das Supabase-Benutzer-JWT explizit serverseitig
+# ueber auth.getUser(token), sodass moderne Publishable Keys und CORS-Preflights zuverlaessig funktionieren.
+# strava-oauth-callback wird direkt vom Browser nach dem Strava-Login aufgerufen (ohne JWT, geschuetzt via Einmal-State).
+
+[functions.strava-oauth-start]
+verify_jwt = false
+
+[functions.strava-oauth-callback]
+verify_jwt = false
+
+[functions.strava-sync-activities]
+verify_jwt = false
+
+[functions.strava-disconnect]
+verify_jwt = false
+
+[functions.running-coach-generate]
+verify_jwt = false
+
+[functions.running-coach-evaluate]
+verify_jwt = false
+
+[functions.running-coach-session-action]
+verify_jwt = false
