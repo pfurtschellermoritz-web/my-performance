@@ -1,4 +1,18 @@
 import { supabase } from '@/lib/supabase';
+import {
+  buildHrvCoachContext,
+  type HrvCoachContext,
+  type HrvDataset,
+} from '@/services/hrv-analytics';
+import {
+  FEELING_LEVEL_LABELS,
+  SORENESS_LEVEL_LABELS,
+  type RecoveryCheckInRow,
+} from '@/services/recovery-checkins';
+import type {
+  RecoveryEvaluationResult,
+  SafeTrainingIntensity,
+} from '@/services/recovery-engine';
 import { getTodayIsoVienna } from '@/services/strava';
 
 export type CoachGoalType =
@@ -97,6 +111,34 @@ export interface WeeklyPlanWorkout {
   dataLimitationsNote: string;
 }
 
+export interface CoachRecoveryCheckInContext {
+  isSubjectiveUserInput: true;
+  hasCheckIn: boolean;
+  metricDate: string | null;
+  feelingLevel: 1 | 2 | 3 | 4 | 5 | null;
+  feelingLabel: string | null;
+  sorenessLevel: 0 | 1 | 2 | 3 | null;
+  sorenessLabel: string | null;
+  hasPain: boolean;
+  painArea: string | null;
+  feelsSick: boolean;
+  notes: string | null;
+  safetyOverrideActive: boolean;
+  recommendedIntensity: SafeTrainingIntensity;
+  coachSafetyGuidance: string;
+}
+
+export interface CoachBackendRecoverySummary {
+  score: number | null;
+  status: string;
+  confidence: string;
+  coveragePct: number;
+  recommendedMaxIntensity: string;
+  hrvBaselineStatus: string;
+  hasTodayCheckIn: boolean;
+  safetyOverrideActive: boolean;
+}
+
 export interface CoachDataContextSummary {
   generatedForDate?: string;
   stravaActivitiesAnalyzed?: number;
@@ -111,7 +153,85 @@ export interface CoachDataContextSummary {
   latestRestingHrBpm?: number | null;
   latestTrainingLoad?: number | null;
   latestVo2Max?: number | null;
+  hrv?: HrvCoachContext;
+  recoveryCheckIn?: CoachRecoveryCheckInContext;
+  recoverySummary?: CoachBackendRecoverySummary;
   unavailableMetrics?: string[];
+}
+
+/**
+ * Bereitet subjektive Recovery Check-in-Angaben strukturiert fuer den KI-Laufcoach auf.
+ * Ausdruecklich als subjektive Benutzereingabe gekennzeichnet; keine medizinischen Diagnosen;
+ * bei Schmerzen oder Krankheit niemals intensives Training empfehlen.
+ */
+export function buildRunningCoachCheckInContext(
+  row: RecoveryCheckInRow | null,
+  evaluation?: RecoveryEvaluationResult | null
+): CoachRecoveryCheckInContext {
+  if (!row) {
+    return {
+      isSubjectiveUserInput: true,
+      hasCheckIn: false,
+      metricDate: null,
+      feelingLevel: null,
+      feelingLabel: null,
+      sorenessLevel: null,
+      sorenessLabel: null,
+      hasPain: false,
+      painArea: null,
+      feelsSick: false,
+      notes: null,
+      safetyOverrideActive: Boolean(evaluation?.safetyOverride.active),
+      recommendedIntensity: evaluation?.recommendedIntensity ?? 'unknown',
+      coachSafetyGuidance:
+        'Kein subjektiver Tages-Check-in vorhanden. Fehlender Check-in darf nicht als gutes Befinden interpretiert werden.',
+    };
+  }
+
+  const feelingLabel = FEELING_LEVEL_LABELS[row.feeling_level];
+  const sorenessLabel = SORENESS_LEVEL_LABELS[row.soreness_level];
+  const requiresRest = row.has_pain || row.feels_sick;
+  const requiresLow = !requiresRest && (row.soreness_level >= 2 || row.feeling_level <= 2);
+
+  const recommendedIntensity: SafeTrainingIntensity = requiresRest
+    ? 'rest'
+    : requiresLow
+      ? 'low'
+      : evaluation?.recommendedIntensity ?? 'unknown';
+
+  const coachSafetyGuidance = requiresRest
+    ? 'Subjektive Benutzereingabe meldet Schmerzen oder Krankheitsgefühl: Kein intensives Training empfehlen (Intensität REST), keine medizinische Diagnose stellen und den aktiven Marathonplan nicht automatisch verändern.'
+    : requiresLow
+      ? 'Subjektive Benutzereingabe meldet deutlichen Muskelkater oder gedrücktes Befinden: Maximal niedrige Trainingsintensität (LOW) empfehlen, keine medizinische Diagnose stellen.'
+      : 'Subjektive Benutzereingabe ohne Schmerzen oder Krankheitsgefühl; normale Einordnung im Rahmen der Recovery- und Trainingsdaten (keine medizinische Diagnose).';
+
+  return {
+    isSubjectiveUserInput: true,
+    hasCheckIn: true,
+    metricDate: row.metric_date,
+    feelingLevel: row.feeling_level,
+    feelingLabel,
+    sorenessLevel: row.soreness_level,
+    sorenessLabel,
+    hasPain: row.has_pain,
+    painArea: row.has_pain ? row.pain_area : null,
+    feelsSick: row.feels_sick,
+    notes: row.notes,
+    safetyOverrideActive: requiresRest || requiresLow,
+    recommendedIntensity,
+    coachSafetyGuidance,
+  };
+}
+
+/**
+ * Bereitet manuell erfasste HRV-Daten (inkl. persoenlicher Baseline & Trends)
+ * fuer den KI-Laufcoach auf – ohne Werte zu erfinden und ohne Recovery Score.
+ */
+export function buildRunningCoachHrvContext(
+  dataset: HrvDataset,
+  referenceDate: string = getTodayIsoVienna()
+): HrvCoachContext {
+  return buildHrvCoachContext(dataset, referenceDate);
 }
 
 export interface RunningCoachRecommendationRow<TWorkout = unknown> {
@@ -342,6 +462,7 @@ export interface GenerateCoachOptions {
   mode?: CoachGenerateMode;
   targetDate?: string;
   startDate?: string;
+  skipInitialPartialWeek?: boolean;
   eventName?: string;
   approvedPreview?: unknown;
 }
@@ -375,6 +496,49 @@ export interface EvaluateCoachOptions {
   afterDate?: string;
 }
 
+export interface ServerCoachRecoveryContext {
+  referenceDate: string;
+  score: number | null;
+  status: string;
+  zone?: string;
+  confidence: string;
+  coveragePct: number;
+  recommendedMaxIntensity: string;
+  safetyOverride: {
+    active: boolean;
+    maxRecommendedIntensity: string | null;
+    reason?: string | null;
+  };
+  checkIn?: {
+    hasTodayCheckIn: boolean;
+    feelingLevel?: number | null;
+    sorenessLevel?: number | null;
+    hasPain?: boolean;
+    feelsSick?: boolean;
+  };
+  factors?: {
+    hrv?: {
+      latestMs: number | null;
+      baselineStatus: string;
+    };
+  };
+}
+
+export interface EvaluatedRecoverySummary {
+  referenceDate: string;
+  score: number | null;
+  status: string;
+  confidence: string;
+  coveragePct: number;
+  recommendedMaxIntensity: string;
+  safetyOverrideActive: boolean;
+  safetyOverrideMaxIntensity: string | null;
+  hasTodayCheckIn: boolean;
+  hrvLatestMs: number | null;
+  hrvBaselineStatus: string | null;
+  evaluatedAtIso: string;
+}
+
 export interface EvaluateCoachResponse {
   status: 'evaluated' | 'skipped' | 'already_running' | 'no_active_plan' | 'plan_completed';
   skipped: boolean;
@@ -386,6 +550,7 @@ export interface EvaluateCoachResponse {
   generatedNewWeekDetails: boolean;
   updatedSessionCount: number;
   lateReconciledCount: number;
+  recoveryContext?: ServerCoachRecoveryContext | null;
   goalAssessment?: CoachGoalReadinessAssessment | null;
   triggerType: CoachAdaptationTriggerType | null;
   adaptationStatus:
@@ -394,9 +559,63 @@ export interface EvaluateCoachResponse {
     | 'kept_existing'
     | 'rejected_by_guardrails'
     | 'gemini_error';
+  expiredStaleAdaptation?: boolean;
   pendingAdaptation: TrainingPlanAdaptationRow | null;
   guardrailRejectedReasons: string[];
   geminiError: string | null;
+}
+
+export type AdaptiveEvaluationResponse = EvaluateCoachResponse;
+
+/**
+ * Phase 4.3.18: Extrahiert einen serverseitig bestaetigten Recovery-Stand aus einer erfolgreichen
+ * `running-coach-evaluate`-Antwort (erfindet niemals Werte; gibt bei `skipped`, Fehlern oder
+ * fehlendem `recoveryContext` strikt `null` zurueck).
+ */
+export function extractEvaluatedRecoverySummary(
+  evalRes: EvaluateCoachResponse | null | undefined,
+  nowIso: string = new Date().toISOString()
+): EvaluatedRecoverySummary | null {
+  if (!evalRes || evalRes.status !== 'evaluated' || evalRes.skipped) {
+    return null;
+  }
+  const ctx = evalRes.recoveryContext;
+  if (
+    !ctx ||
+    typeof ctx.referenceDate !== 'string' ||
+    ctx.referenceDate.trim().length === 0 ||
+    typeof ctx.confidence !== 'string' ||
+    typeof ctx.coveragePct !== 'number' ||
+    !Number.isFinite(ctx.coveragePct) ||
+    typeof ctx.status !== 'string'
+  ) {
+    return null;
+  }
+
+  return {
+    referenceDate: ctx.referenceDate,
+    score: typeof ctx.score === 'number' && Number.isFinite(ctx.score) ? ctx.score : null,
+    status: ctx.status,
+    confidence: ctx.confidence,
+    coveragePct: ctx.coveragePct,
+    recommendedMaxIntensity:
+      typeof ctx.recommendedMaxIntensity === 'string' ? ctx.recommendedMaxIntensity : 'unknown',
+    safetyOverrideActive: Boolean(ctx.safetyOverride?.active),
+    safetyOverrideMaxIntensity:
+      typeof ctx.safetyOverride?.maxRecommendedIntensity === 'string'
+        ? ctx.safetyOverride.maxRecommendedIntensity
+        : null,
+    hasTodayCheckIn: Boolean(ctx.checkIn?.hasTodayCheckIn),
+    hrvLatestMs:
+      typeof ctx.factors?.hrv?.latestMs === 'number' && Number.isFinite(ctx.factors.hrv.latestMs)
+        ? ctx.factors.hrv.latestMs
+        : null,
+    hrvBaselineStatus:
+      typeof ctx.factors?.hrv?.baselineStatus === 'string'
+        ? ctx.factors.hrv.baselineStatus
+        : null,
+    evaluatedAtIso: nowIso,
+  };
 }
 
 export interface SessionActionResponse {
@@ -633,6 +852,9 @@ export async function generateRunningCoachRecommendations(
   if (options?.mode) body.mode = options.mode;
   if (options?.targetDate) body.targetDate = options.targetDate;
   if (options?.startDate) body.startDate = options.startDate;
+  if (options?.skipInitialPartialWeek !== undefined) {
+    body.skipInitialPartialWeek = options.skipInitialPartialWeek;
+  }
   if (options?.eventName) body.eventName = options.eventName;
   if (options?.approvedPreview !== undefined) body.approvedPreview = options.approvedPreview;
 
@@ -1272,6 +1494,152 @@ export function formatShortDateDe(dateIso: string): string {
 
 export function isRecommendationFromToday(dateIso: string): boolean {
   return dateIso === getTodayIsoVienna();
+}
+
+/**
+ * Konvertiert einen ISO-Zeitstempel (UTC) zuverlaessig in das lokale Kalenderdatum
+ * (YYYY-MM-DD) in Europe/Vienna – verhindert Mitternachts-/UTC-Versatz.
+ */
+export function formatIsoTimestampToViennaDate(isoTimestamp: string | null | undefined): string | null {
+  if (!isoTimestamp) return null;
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Vienna',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(parsed);
+  } catch {
+    const yyyy = parsed.getFullYear();
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const dd = String(parsed.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+}
+
+export interface ActivePlanDailyCardData {
+  source: 'active_plan' | 'pre_start' | 'legacy_recommendation';
+  cardTitle: string;
+  workoutType: CoachWorkoutType;
+  workoutTypeLabel: string;
+  intensity: CoachIntensity;
+  title: string;
+  summary: string;
+  targetDurationMin: number;
+  targetDistanceKm: number;
+  targetPaceRange: string;
+  targetHrHint: string | null;
+  reasoning: string[];
+}
+
+const STALE_LOAD_REASON_PREFIX_RE =
+  /^(?:Konservativ|Dosiert|Vorsichtig)\s+wegen\s+erh(?:ö|oe)hter\s+Belastungssignale:\s*/;
+
+/**
+ * Entfernt veraltete statische Belastungs-Begruendungen (die bei der urspruenglichen
+ * Planerstellung in `target_hr_hint` gespeichert wurden) aus der Darstellung aller
+ * Trainingskarten (Tageskarte, aktuelle Woche und Plan-Vorschau), damit sie nicht
+ * faelschlich als aktuelle Recovery-Entscheidung wirken.
+ * Die eigentliche Trainingsanweisung (z. B. Gespraechstest / RPE) sowie alle anderen
+ * gueltigen Hinweise bleiben unveraendert erhalten.
+ */
+export function sanitizeTrainingEffortHint(
+  rawHint: string | null | undefined
+): string | null {
+  if (!rawHint) return null;
+  const trimmed = rawHint.trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed.replace(STALE_LOAD_REASON_PREFIX_RE, '').trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/** Abwaertskompatibler Alias fuer die Tageskarten-Aufbereitung. */
+export const sanitizeDailyCardEffortHint = sanitizeTrainingEffortHint;
+
+/**
+ * Leitet die heutige Trainingsempfehlung strikt aus dem aktiven Trainingsplan ab,
+ * sofern ein aktiver Plan existiert (verhindert Widersprueche zu veralteten Zeilen
+ * in running_coach_recommendations).
+ */
+export function resolveCoachDailyCardData(params: {
+  todayIso: string;
+  adaptivePlan: ActiveAdaptivePlanBundle;
+  legacyDailyRec: RunningCoachRecommendationRow<DailyRecommendationWorkout> | null;
+}): ActivePlanDailyCardData | null {
+  const { todayIso, adaptivePlan, legacyDailyRec } = params;
+
+  if (adaptivePlan.plan) {
+    const todaySession =
+      adaptivePlan.currentWeekSessions.find((s) => s.session_date === todayIso) ??
+      adaptivePlan.allSessions.find((s) => s.session_date === todayIso) ??
+      null;
+
+    if (todaySession) {
+      const weekLabel = adaptivePlan.currentWeek
+        ? ` · Woche ${adaptivePlan.currentWeek.week_number}`
+        : '';
+      return {
+        source: 'active_plan',
+        cardTitle: `Heutige Einheit (Aktiver Plan${weekLabel})`,
+        workoutType: todaySession.workout_type,
+        workoutTypeLabel: todaySession.workout_type_label,
+        intensity: todaySession.intensity,
+        title: todaySession.title,
+        summary:
+          todaySession.notes?.trim() ||
+          todaySession.status_reason?.trim() ||
+          (todaySession.workout_type === 'rest'
+            ? 'Geplanter Ruhetag laut aktivem Trainingsplan.'
+            : 'Geplante Einheit laut aktivem Trainingsplan.'),
+        targetDurationMin: todaySession.target_duration_min,
+        targetDistanceKm: todaySession.target_distance_km,
+        targetPaceRange: todaySession.target_pace_range || '–',
+        targetHrHint: sanitizeTrainingEffortHint(todaySession.target_hr_hint),
+        reasoning: [],
+      };
+    }
+
+    if (todayIso < adaptivePlan.plan.start_date) {
+      return {
+        source: 'pre_start',
+        cardTitle: 'Vorbereitung vor Planstart',
+        workoutType: 'rest',
+        workoutTypeLabel: 'Vorbereitung / Ruhetag',
+        intensity: 'rest',
+        title: `Planstart am ${formatShortDateDe(adaptivePlan.plan.start_date)}`,
+        summary: `Dein aktiver Plan „${adaptivePlan.plan.title}“ startet am ${formatIsoDateDe(adaptivePlan.plan.start_date)}. Heute steht noch keine Pflicht-Einheit an.`,
+        targetDurationMin: 0,
+        targetDistanceKm: 0,
+        targetPaceRange: 'Kein Tempo-Ziel',
+        targetHrHint: null,
+        reasoning: [],
+      };
+    }
+  }
+
+  const legacy = legacyDailyRec?.workout_json;
+  if (legacyDailyRec && legacy) {
+    return {
+      source: 'legacy_recommendation',
+      cardTitle: isRecommendationFromToday(legacyDailyRec.recommendation_date)
+        ? 'Heutige Trainingsempfehlung'
+        : `Empfehlung vom ${formatShortDateDe(legacyDailyRec.recommendation_date)}`,
+      workoutType: legacy.workoutType,
+      workoutTypeLabel: legacy.workoutTypeLabel,
+      intensity: legacy.intensity,
+      title: legacy.title,
+      summary: legacy.summary,
+      targetDurationMin: legacy.targetDurationMin,
+      targetDistanceKm: legacy.targetDistanceKm,
+      targetPaceRange: legacy.targetPaceRange,
+      targetHrHint: sanitizeTrainingEffortHint(legacy.targetHrHint),
+      reasoning: Array.isArray(legacy.reasoning) ? legacy.reasoning : [],
+    };
+  }
+
+  return null;
 }
 
 export function formatTargetTimeSec(totalSec: number | null): string {

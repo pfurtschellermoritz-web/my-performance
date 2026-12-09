@@ -140,6 +140,21 @@ export function CircularProgressRing({
         />
       )}
 
+      {/* Subtle Outer Halo when active */}
+      {hasValue && (
+        <View
+          style={[
+            styles.outerHalo,
+            {
+              width: size + 10,
+              height: size + 10,
+              borderRadius: (size + 10) / 2,
+              borderColor: activeColor,
+            },
+          ]}
+        />
+      )}
+
       {/* Subtle Inner Hairline Ring */}
       <View
         style={[
@@ -148,6 +163,10 @@ export function CircularProgressRing({
             width: size - strokeWidth * 2 - 12,
             height: size - strokeWidth * 2 - 12,
             borderRadius: (size - strokeWidth * 2 - 12) / 2,
+            borderStyle: hasValue ? 'solid' : 'dashed',
+            borderColor: hasValue
+              ? 'rgba(255, 255, 255, 0.06)'
+              : 'rgba(255, 255, 255, 0.12)',
           },
         ]}
       />
@@ -161,7 +180,13 @@ export function CircularProgressRing({
           </Text>
           {hasValue && <Text style={[styles.percentSign, { color: activeColor }]}>%</Text>}
         </View>
-        <Text style={[styles.statusText, { color: activeColor }]}>{resolvedStatus}</Text>
+        <Text
+          style={[
+            styles.statusText,
+            { color: hasValue ? activeColor : FitnessColors.textSecondary },
+          ]}>
+          {resolvedStatus}
+        </Text>
       </View>
     </View>
   );
@@ -172,6 +197,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  outerHalo: {
+    position: 'absolute',
+    borderWidth: 1,
+    opacity: 0.18,
   },
   fullCircle: {
     position: 'absolute',
@@ -188,16 +218,16 @@ const styles = StyleSheet.create({
   innerBorder: {
     position: 'absolute',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   centerContent: {
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 14,
   },
   microLabel: {
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 1.5,
+    letterSpacing: 1.8,
     color: FitnessColors.textMuted,
     marginBottom: 2,
   },
@@ -206,16 +236,17 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   scoreValue: {
-    fontSize: 44,
+    fontSize: 46,
     fontWeight: '800',
     color: FitnessColors.textPrimary,
-    letterSpacing: -1.5,
+    letterSpacing: -1.8,
     fontVariant: ['tabular-nums'],
-    lineHeight: 48,
+    lineHeight: 50,
   },
   scorePlaceholder: {
     color: FitnessColors.textMuted,
-    fontSize: 38,
+    fontSize: 36,
+    lineHeight: 42,
   },
   percentSign: {
     fontSize: 18,
@@ -224,9 +255,10 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   statusText: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    marginTop: 2,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.3,
+    marginTop: 4,
+    textAlign: 'center',
   },
 });

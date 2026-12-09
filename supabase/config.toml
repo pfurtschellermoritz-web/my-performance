@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.running-coach-session-action]
 verify_jwt = false
+
+[functions.strava-activity-detail]
+verify_jwt = false

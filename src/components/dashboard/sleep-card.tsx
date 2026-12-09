@@ -20,6 +20,7 @@ export function SleepCard({ data }: SleepCardProps) {
   return (
     <DashboardCard
       title="Schlaf"
+      accentColor={FitnessColors.sleepDeep}
       badgeText={data.badgeText}
       badgeColor={data.hasData ? FitnessColors.sleepRem : FitnessColors.textSecondary}
       badgeBackground={data.hasData ? FitnessColors.sleepSoft : FitnessColors.surfaceElevated}>
@@ -37,13 +38,13 @@ export function SleepCard({ data }: SleepCardProps) {
           <Text style={styles.durationSub}>{data.durationSub}</Text>
         </View>
 
-        <View style={styles.qualityPill}>
-          <Text style={styles.qualityLabel}>{data.rightPillLabel}</Text>
-          <Text style={styles.qualityValue}>{data.rightPillValue}</Text>
+        <View style={styles.scoreBlock}>
+          <Text style={styles.scoreLabel}>{data.rightPillLabel}</Text>
+          <Text style={styles.scoreValue}>{data.rightPillValue}</Text>
         </View>
       </View>
 
-      {/* Proportional Stacked Sleep Phases Bar */}
+      {/* Proportional Stacked Sleep Phases Bar + Kompakte Legende */}
       {data.phases.length > 0 ? (
         <>
           <View style={styles.phasesBarContainer}>
@@ -68,14 +69,13 @@ export function SleepCard({ data }: SleepCardProps) {
             </View>
           </View>
 
-          {/* 2x2 Sleep Phases Breakdown */}
-          <View style={styles.phasesGrid}>
+          <View style={styles.phasesLegend}>
             {data.phases.map((phase) => (
-              <View key={phase.id} style={styles.phaseTile}>
-                <View style={styles.phaseTileHeader}>
+              <View key={phase.id} style={styles.phaseItem}>
+                <View style={styles.phaseItemTop}>
                   <View style={[styles.phaseDot, { backgroundColor: phase.color }]} />
                   <Text style={styles.phaseName}>{phase.label}</Text>
-                  <Text style={styles.phasePercent}>{phase.percent} %</Text>
+                  <Text style={styles.phasePercent}>{phase.percent}%</Text>
                 </View>
                 <Text style={styles.phaseDuration}>{phase.duration}</Text>
               </View>
@@ -125,10 +125,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   durationPrimary: {
-    fontSize: 25,
+    fontSize: 30,
     fontWeight: '800',
     color: FitnessColors.textPrimary,
-    letterSpacing: -0.6,
+    letterSpacing: -0.8,
     fontVariant: ['tabular-nums'],
   },
   durationSub: {
@@ -136,27 +136,21 @@ const styles = StyleSheet.create({
     color: FitnessColors.textSecondary,
     fontVariant: ['tabular-nums'],
   },
-  qualityPill: {
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  scoreBlock: {
     alignItems: 'flex-end',
+    gap: 2,
   },
-  qualityLabel: {
+  scoreLabel: {
     fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 1,
+    letterSpacing: 1.1,
     color: FitnessColors.textMuted,
   },
-  qualityValue: {
-    fontSize: 16,
+  scoreValue: {
+    fontSize: 22,
     fontWeight: '800',
     color: FitnessColors.sleepRem,
     fontVariant: ['tabular-nums'],
-    marginTop: 2,
   },
   phasesBarContainer: {
     marginTop: FitnessSpacing.lg,
@@ -184,24 +178,18 @@ const styles = StyleSheet.create({
     color: FitnessColors.textMuted,
     fontVariant: ['tabular-nums'],
   },
-  phasesGrid: {
-    marginTop: FitnessSpacing.lg,
+  phasesLegend: {
+    marginTop: FitnessSpacing.md,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 14,
   },
-  phaseTile: {
-    width: '48%',
+  phaseItem: {
+    width: '46%',
     flexGrow: 1,
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 4,
+    gap: 2,
   },
-  phaseTileHeader: {
+  phaseItemTop: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -228,13 +216,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
+    paddingLeft: 14,
   },
   emptyBox: {
-    marginTop: FitnessSpacing.lg,
-    backgroundColor: FitnessColors.surfaceElevated,
+    marginTop: FitnessSpacing.md,
+    backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
     padding: 12,
   },
   emptyText: {

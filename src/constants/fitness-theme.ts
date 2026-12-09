@@ -1,45 +1,45 @@
 import { Platform } from 'react-native';
 
 export const FitnessColors = {
-  background: '#07090C',
-  surface: '#11151C',
-  surfaceElevated: '#181E27',
-  surfaceSubtle: '#1E2530',
-  border: '#232B37',
-  borderStrong: '#2E3847',
+  background: '#000000',
+  surface: '#0C0F14',
+  surfaceElevated: '#13171F',
+  surfaceSubtle: '#1A202B',
+  border: '#1E2430',
+  borderStrong: '#2C3546',
 
-  textPrimary: '#F5F7FA',
-  textSecondary: '#94A0B2',
-  textMuted: '#636E7E',
+  textPrimary: '#F7F9FC',
+  textSecondary: '#8D99AE',
+  textMuted: '#5C6678',
 
   recoveryGreen: '#16E07B',
-  recoveryGreenSoft: 'rgba(22, 224, 123, 0.14)',
-  recoveryGreenBorder: 'rgba(22, 224, 123, 0.32)',
+  recoveryGreenSoft: 'rgba(22, 224, 123, 0.12)',
+  recoveryGreenBorder: 'rgba(22, 224, 123, 0.28)',
 
   recoveryYellow: '#F5B731',
-  recoveryYellowSoft: 'rgba(245, 183, 49, 0.14)',
+  recoveryYellowSoft: 'rgba(245, 183, 49, 0.12)',
 
   recoveryRed: '#FF4D5E',
-  recoveryRedSoft: 'rgba(255, 77, 94, 0.14)',
+  recoveryRedSoft: 'rgba(255, 77, 94, 0.12)',
 
   sleepDeep: '#6C7BFF',
   sleepRem: '#4CC9F0',
   sleepLight: '#64748B',
   sleepAwake: '#FF8A5B',
-  sleepSoft: 'rgba(108, 123, 255, 0.14)',
+  sleepSoft: 'rgba(108, 123, 255, 0.12)',
 
   heartCoral: '#FF5C77',
-  heartCoralSoft: 'rgba(255, 92, 119, 0.14)',
+  heartCoralSoft: 'rgba(255, 92, 119, 0.12)',
 
   trainingBlue: '#38BDF8',
-  trainingBlueSoft: 'rgba(56, 189, 248, 0.14)',
+  trainingBlueSoft: 'rgba(56, 189, 248, 0.12)',
 
   coachViolet: '#A78BFA',
-  coachVioletSoft: 'rgba(167, 139, 250, 0.14)',
+  coachVioletSoft: 'rgba(167, 139, 250, 0.12)',
 
-  tabBarBackground: '#0B0E14',
-  tabBarBorder: '#1C222C',
-  tabInactive: '#6B7687',
+  tabBarBackground: '#05070A',
+  tabBarBorder: '#161B24',
+  tabInactive: '#636E7E',
   tabActive: '#16E07B',
 } as const;
 

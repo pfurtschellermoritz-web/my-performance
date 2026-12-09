@@ -1,6 +1,6 @@
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -8,10 +8,11 @@ import {
   FitnessSpacing,
 } from '@/constants/fitness-theme';
 import {
+  buildActivityCardMetrics,
+  type ActivityDetailMetricItem,
+} from '@/data/training-viewmodel';
+import {
   formatActivityDateTime,
-  formatActivityDuration,
-  formatDistanceKm,
-  formatPaceMinPerKm,
   getGermanCategoryLabel,
   getGermanSportLabel,
   type StravaActivityCategory,
@@ -25,8 +26,8 @@ function getCategoryVisuals(category: StravaActivityCategory): {
 } {
   if (category === 'running') {
     return {
-      color: FitnessColors.trainingBlue,
-      soft: FitnessColors.trainingBlueSoft,
+      color: FitnessColors.recoveryGreen,
+      soft: FitnessColors.recoveryGreenSoft,
       icon: { ios: 'figure.run', android: 'directions_run', web: 'directions_run' },
     };
   }
@@ -38,73 +39,35 @@ function getCategoryVisuals(category: StravaActivityCategory): {
     };
   }
   return {
-    color: FitnessColors.recoveryGreen,
-    soft: FitnessColors.recoveryGreenSoft,
+    color: FitnessColors.trainingBlue,
+    soft: FitnessColors.trainingBlueSoft,
     icon: { ios: 'figure.mixed.cardio', android: 'sports', web: 'sports' },
   };
 }
 
-interface ActivityListItemProps {
-  activity: StravaActivityRow;
+function resolveAccentColor(accent?: ActivityDetailMetricItem['accent']): string | undefined {
+  if (accent === 'green') return FitnessColors.recoveryGreen;
+  if (accent === 'blue') return FitnessColors.trainingBlue;
+  if (accent === 'coral') return FitnessColors.heartCoral;
+  if (accent === 'violet') return FitnessColors.coachViolet;
+  return undefined;
 }
 
-export function ActivityListItem({ activity }: ActivityListItemProps) {
-  const visual = getCategoryVisuals(activity.activity_category);
-  const isRunning = activity.activity_category === 'running';
-  const isStrength = activity.activity_category === 'strength';
+interface ActivityListItemProps {
+  activity: StravaActivityRow;
+  onPress?: (activity: StravaActivityRow) => void;
+}
 
+export function ActivityListItem({ activity, onPress }: ActivityListItemProps) {
+  const visual = getCategoryVisuals(activity.activity_category);
   const sportLabel = getGermanSportLabel(activity.sport_type);
   const categoryLabel = getGermanCategoryLabel(activity.activity_category);
   const dateTimeText = formatActivityDateTime(activity.start_date);
-  const durationText = formatActivityDuration(activity.moving_time_sec);
+  const metrics = buildActivityCardMetrics(activity);
 
-  const hasDistance = !isStrength && Number(activity.distance_m) > 0;
-  const distanceText = hasDistance ? formatDistanceKm(activity.distance_m) : '–';
-
-  const paceText = isRunning ? formatPaceMinPerKm(activity.average_pace_sec_per_km) : null;
-
-  const hasElevation = !isStrength && Number(activity.total_elevation_gain_m) > 0;
-  const elevationText = hasElevation
-    ? `${Math.round(Number(activity.total_elevation_gain_m))} hm`
-    : '–';
-
-  const avgHrText =
-    activity.has_heartrate && activity.average_heartrate !== null
-      ? `${Math.round(Number(activity.average_heartrate))} bpm`
-      : '–';
-  const maxHrText =
-    activity.has_heartrate && activity.max_heartrate !== null
-      ? `${Math.round(Number(activity.max_heartrate))} bpm`
-      : '–';
-
-  // Bewusst nur sinnvolle Kennzahlen je Sportart – fuer Krafttraining keine kuenstliche Pace/Distanz!
-  const metrics: { label: string; value: string; accent?: string }[] = [
-    { label: 'DAUER', value: durationText },
-  ];
-
-  if (isRunning) {
-    metrics.push({ label: 'DISTANZ', value: distanceText, accent: visual.color });
-    metrics.push({ label: 'PACE', value: paceText ?? '–' });
-    metrics.push({ label: 'HÖHENMETER', value: elevationText });
-  } else if (!isStrength) {
-    if (hasDistance) {
-      metrics.push({ label: 'DISTANZ', value: distanceText, accent: visual.color });
-    }
-    if (hasElevation) {
-      metrics.push({ label: 'HÖHENMETER', value: elevationText });
-    }
-  }
-
-  metrics.push({
-    label: 'Ø HERZFREQUENZ',
-    value: avgHrText,
-    accent: avgHrText !== '–' ? FitnessColors.heartCoral : undefined,
-  });
-  metrics.push({ label: 'MAX HF', value: maxHrText });
-
-  return (
-    <View style={styles.card}>
-      {/* Kopfzeile mit Icon, Name, Sportart & Datum */}
+  const cardBody = (
+    <>
+      {/* Kopfzeile mit Icon, Name, Sportart, Datum & Detail-Pfeil */}
       <View style={styles.headerRow}>
         <View style={[styles.iconBox, { backgroundColor: visual.soft }]}>
           <SymbolView name={visual.icon} size={18} tintColor={visual.color} />
@@ -130,10 +93,19 @@ export function ActivityListItem({ activity }: ActivityListItemProps) {
           <Text style={styles.dateText}>{dateTimeText}</Text>
         </View>
 
-        <View style={[styles.sportBadge, { backgroundColor: visual.soft }]}>
-          <Text style={[styles.sportBadgeText, { color: visual.color }]} numberOfLines={1}>
-            {sportLabel}
-          </Text>
+        <View style={styles.headerRight}>
+          <View style={[styles.sportBadge, { backgroundColor: visual.soft }]}>
+            <Text style={[styles.sportBadgeText, { color: visual.color }]} numberOfLines={1}>
+              {sportLabel}
+            </Text>
+          </View>
+          {onPress ? (
+            <SymbolView
+              name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+              size={13}
+              tintColor={FitnessColors.textMuted}
+            />
+          ) : null}
         </View>
       </View>
 
@@ -142,25 +114,42 @@ export function ActivityListItem({ activity }: ActivityListItemProps) {
         <Text style={styles.categoryHint}>Kategorie: {categoryLabel}</Text>
       )}
 
-      {/* Kennzahlen-Raster */}
+      {/* Kennzahlen-Raster (ausschliesslich echte vorhandene Werte, keine erfundenen 0-Werte) */}
       <View style={styles.metricsGrid}>
-        {metrics.map((m) => (
-          <View key={m.label} style={styles.metricCell}>
-            <Text style={styles.metricLabel}>{m.label}</Text>
-            <Text
-              style={[
-                styles.metricValue,
-                m.value === '–' && styles.mutedValue,
-                m.accent ? { color: m.accent } : null,
-              ]}
-              numberOfLines={1}>
-              {m.value}
-            </Text>
-          </View>
-        ))}
+        {metrics.map((m) => {
+          const accentColor = resolveAccentColor(m.accent);
+          return (
+            <View key={m.key} style={styles.metricCell}>
+              <Text style={styles.metricLabel}>{m.label}</Text>
+              <Text
+                style={[
+                  styles.metricValue,
+                  m.isMissing && styles.mutedValue,
+                  accentColor ? { color: accentColor } : null,
+                ]}
+                numberOfLines={1}>
+                {m.value}
+              </Text>
+            </View>
+          );
+        })}
       </View>
-    </View>
+    </>
   );
+
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={() => onPress(activity)}
+        accessibilityRole="button"
+        accessibilityLabel={`${activity.name}, ${sportLabel}, ${dateTimeText}. Details öffnen`}
+        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}>
+        {cardBody}
+      </Pressable>
+    );
+  }
+
+  return <View style={styles.card}>{cardBody}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -171,6 +160,10 @@ const styles = StyleSheet.create({
     borderColor: FitnessColors.border,
     padding: FitnessSpacing.lg,
     gap: FitnessSpacing.md,
+  },
+  cardPressed: {
+    opacity: 0.86,
+    borderColor: FitnessColors.recoveryGreenBorder,
   },
   headerRow: {
     flexDirection: 'row',
@@ -187,6 +180,11 @@ const styles = StyleSheet.create({
   headerMeta: {
     flex: 1,
     gap: 3,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   titleLine: {
     flexDirection: 'row',
@@ -222,7 +220,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: FitnessRadius.pill,
-    maxWidth: 110,
+    maxWidth: 108,
   },
   sportBadgeText: {
     fontSize: 10,

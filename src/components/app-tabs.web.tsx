@@ -20,16 +20,16 @@ export default function AppTabs() {
             <WebTabButton>Dashboard</WebTabButton>
           </TabTrigger>
           <TabTrigger name="recovery" href="/recovery" asChild>
-            <WebTabButton>Recovery</WebTabButton>
+            <WebTabButton>Health</WebTabButton>
           </TabTrigger>
           <TabTrigger name="training" href="/training" asChild>
             <WebTabButton>Training</WebTabButton>
           </TabTrigger>
+          <TabTrigger name="stats" href="/stats" asChild>
+            <WebTabButton>Statistiken</WebTabButton>
+          </TabTrigger>
           <TabTrigger name="coach" href="/coach" asChild>
             <WebTabButton>KI-Laufcoach</WebTabButton>
-          </TabTrigger>
-          <TabTrigger name="assistant" href="/assistant" asChild>
-            <WebTabButton>Assistent</WebTabButton>
           </TabTrigger>
         </WebTabBar>
       </TabList>

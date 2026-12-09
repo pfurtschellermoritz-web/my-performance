@@ -37,6 +37,7 @@ interface PlanGeneratorCardProps {
     planScope: CoachPlanScope;
     totalWeeks?: number;
     mode?: CoachGenerateMode;
+    skipInitialPartialWeek?: boolean;
     eventName?: string;
   }) => Promise<void>;
   onManualEvaluate?: () => Promise<void>;
@@ -59,6 +60,7 @@ export function PlanGeneratorCard({
   const [selectedWeeks, setSelectedWeeks] = useState<number>(() =>
     resolveRecommendedMarathonWeeks(profile?.goal_target_date)
   );
+  const [skipInitialPartialWeek, setSkipInitialPartialWeek] = useState<boolean>(false);
   const [showMarathonConfirm, setShowMarathonConfirm] = useState(false);
 
   // Wenn das gespeicherte Wettkampfdatum (z. B. 18.04.2027) geladen oder geaendert wird,
@@ -94,6 +96,8 @@ export function PlanGeneratorCard({
       planScope: 'marathon_block',
       totalWeeks: selectedWeeks,
       mode: 'preview',
+      skipInitialPartialWeek:
+        Boolean(profile?.goal_target_date) && skipInitialPartialWeek ? true : undefined,
       eventName: isVcm2027 ? 'Vienna City Marathon 2027' : undefined,
     });
   };
@@ -184,11 +188,32 @@ export function PlanGeneratorCard({
           </View>
 
           {targetDateDe ? (
-            <Text style={styles.infoNote}>
-              Festes Wettkampfdatum: {targetDateDe}
-              {isVcm2027 ? ' (Vienna City Marathon · 42,195 km)' : ''}. Die {selectedWeeks}{' '}
-              Trainingswochen werden exakt rückwärts bis zum Wettkampftag geplant.
-            </Text>
+            <>
+              <Text style={styles.infoNote}>
+                Festes Wettkampfdatum: {targetDateDe}
+                {isVcm2027 ? ' (Vienna City Marathon · 42,195 km)' : ''}.{' '}
+                {skipInitialPartialWeek
+                  ? `Alte Woche 1 wird übersprungen: exakt ${selectedWeeks - 1} volle Trainingswochen bis zum Wettkampftag.`
+                  : `Die ${selectedWeeks} Trainingswochen werden exakt rückwärts bis zum Wettkampftag geplant.`}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setSkipInitialPartialWeek((prev) => !prev);
+                  setShowMarathonConfirm(false);
+                }}
+                disabled={isGenerating || disabled}
+                style={[styles.weekChip, skipInitialPartialWeek && styles.weekChipActive]}>
+                <Text
+                  style={[
+                    styles.weekChipText,
+                    skipInitialPartialWeek && styles.weekChipTextActive,
+                  ]}>
+                  {skipInitialPartialWeek
+                    ? `✓ Alte W1 überspringen (${selectedWeeks - 1} volle Wochen)`
+                    : `Alte W1 überspringen → ${selectedWeeks - 1} volle Wochen (ab Montag)`}
+                </Text>
+              </Pressable>
+            </>
           ) : (
             <Text style={styles.infoNote}>
               Tipp: Hinterlege oben unter „Profil bearbeiten“ dein Wettkampfdatum (z. B. 18.04.2027),
@@ -253,7 +278,7 @@ export function PlanGeneratorCard({
                   ? '7-Tage-Plan neu generieren'
                   : '7-Tage-Plan generieren'
                 : showMarathonConfirm
-                  ? `${selectedWeeks}-Wochen-Vorschau erstellen`
+                  ? `${skipInitialPartialWeek && targetDateDe ? selectedWeeks - 1 : selectedWeeks}-Wochen-Vorschau erstellen`
                   : 'Marathon-Vorschau vorbereiten'}
             </Text>
           </>

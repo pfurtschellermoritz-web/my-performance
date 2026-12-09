@@ -5,10 +5,10 @@ import {
   FitnessColors,
   FitnessRadius,
   FitnessSpacing,
+  getRecoveryColor,
 } from '@/constants/fitness-theme';
 import type { RecoveryViewData } from '@/data/dashboard-viewmodel';
 
-import { CircularProgressRing } from './circular-progress-ring';
 import { DashboardCard } from './dashboard-card';
 import { MetricBarChart } from './metric-charts';
 
@@ -17,33 +17,101 @@ interface RecoveryCardProps {
 }
 
 export function RecoveryCard({ data }: RecoveryCardProps) {
+  const hasScore = typeof data.score === 'number' && !Number.isNaN(data.score);
+  const scoreColor = hasScore
+    ? getRecoveryColor(data.score as number)
+    : FitnessColors.textSecondary;
+
   return (
     <DashboardCard
-      title="Recovery Score"
+      title="Recovery-Faktoren"
+      accentColor={FitnessColors.recoveryGreen}
       badgeText={data.badgeText}
       badgeColor={data.badgeColor}
       badgeBackground={data.badgeBackground}>
-      <View style={styles.heroRow}>
-        <CircularProgressRing
-          value={data.score}
-          size={156}
-          strokeWidth={13}
-          label={data.ringLabel}
-          statusText={data.ringStatusText}
-        />
-
-        <View style={styles.heroInfo}>
-          <Text style={styles.headline}>{data.headline}</Text>
-          <Text style={styles.summary}>{data.summary}</Text>
-
-          <View style={styles.strainPill}>
-            <Text style={styles.strainLabel}>{data.pillLabel}</Text>
-            <Text style={styles.strainValue}>{data.pillValue}</Text>
+      {/* Fokus auf die 4 realen Recovery-Basiswerte: Schlaf-Score, Schlafdauer, Ruhepuls, Training Load */}
+      {data.metrics.length > 0 && (
+        <View style={styles.metricsPanel}>
+          <View style={styles.metricsRow}>
+            {data.metrics.slice(0, 2).map((item, idx) => (
+              <React.Fragment key={item.label}>
+                {idx > 0 && <View style={styles.verticalDivider} />}
+                <View style={styles.metricCell}>
+                  <Text style={styles.metricLabel} numberOfLines={1}>
+                    {item.label}
+                  </Text>
+                  <View style={styles.metricValueRow}>
+                    <Text
+                      style={[
+                        styles.metricValue,
+                        item.value === '—' && styles.mutedValue,
+                        item.accentColor ? { color: item.accentColor } : null,
+                      ]}
+                      numberOfLines={1}>
+                      {item.value}
+                    </Text>
+                    {item.unit && item.value !== '—' && (
+                      <Text style={styles.metricUnit}>{item.unit}</Text>
+                    )}
+                  </View>
+                </View>
+              </React.Fragment>
+            ))}
           </View>
+
+          {data.metrics.length > 2 && (
+            <>
+              <View style={styles.horizontalDivider} />
+              <View style={styles.metricsRow}>
+                {data.metrics.slice(2, 4).map((item, idx) => (
+                  <React.Fragment key={item.label}>
+                    {idx > 0 && <View style={styles.verticalDivider} />}
+                    <View style={styles.metricCell}>
+                      <Text style={styles.metricLabel} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                      <View style={styles.metricValueRow}>
+                        <Text
+                          style={[
+                            styles.metricValue,
+                            item.value === '—' && styles.mutedValue,
+                            item.accentColor ? { color: item.accentColor } : null,
+                          ]}
+                          numberOfLines={1}>
+                          {item.value}
+                        </Text>
+                        {item.unit && item.value !== '—' && (
+                          <Text style={styles.metricUnit}>{item.unit}</Text>
+                        )}
+                      </View>
+                    </View>
+                  </React.Fragment>
+                ))}
+              </View>
+            </>
+          )}
+        </View>
+      )}
+
+      {/* Kompakte Statuszeile ohne doppelten Recovery-Kreis */}
+      <View style={styles.statusFooter}>
+        <View style={styles.statusLeft}>
+          <Text style={styles.statusTitle}>
+            {hasScore
+              ? `${data.headline}: ${Math.round(data.score as number)} %`
+              : data.headline}
+          </Text>
+          <Text style={styles.statusSub}>{data.summary}</Text>
+        </View>
+        <View style={styles.statusRight}>
+          <Text style={styles.statusPillLabel}>{data.pillLabel}</Text>
+          <Text style={[styles.statusPillValue, hasScore && { color: scoreColor }]}>
+            {data.pillValue}
+          </Text>
         </View>
       </View>
 
-      {/* Einheitliches Trend-Diagramm */}
+      {/* Mehrtages-Verlauf */}
       <MetricBarChart
         title={data.trendTitle}
         subtitle={data.trendSubtitle}
@@ -58,46 +126,93 @@ export function RecoveryCard({ data }: RecoveryCardProps) {
 }
 
 const styles = StyleSheet.create({
-  heroRow: {
+  metricsPanel: {
+    backgroundColor: FitnessColors.surface,
+    borderRadius: FitnessRadius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 12,
+  },
+  metricsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: FitnessSpacing.lg,
   },
-  heroInfo: {
+  verticalDivider: {
+    width: 1,
+    height: 36,
+    backgroundColor: FitnessColors.border,
+    marginHorizontal: 12,
+  },
+  horizontalDivider: {
+    height: 1,
+    backgroundColor: FitnessColors.border,
+  },
+  metricCell: {
     flex: 1,
-    gap: FitnessSpacing.sm,
+    gap: 3,
   },
-  headline: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: FitnessColors.textPrimary,
-    letterSpacing: -0.2,
-  },
-  summary: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: FitnessColors.textSecondary,
-  },
-  strainPill: {
-    marginTop: 4,
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-  },
-  strainLabel: {
+  metricLabel: {
     fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 1,
+    letterSpacing: 1.1,
     color: FitnessColors.textMuted,
   },
-  strainValue: {
-    fontSize: 15,
+  metricValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+  },
+  metricValue: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: FitnessColors.textPrimary,
+    letterSpacing: -0.7,
+    fontVariant: ['tabular-nums'],
+  },
+  metricUnit: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: FitnessColors.textSecondary,
+  },
+  mutedValue: {
+    color: FitnessColors.textMuted,
+  },
+  statusFooter: {
+    marginTop: FitnessSpacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 4,
+  },
+  statusLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  statusTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: FitnessColors.textPrimary,
+  },
+  statusSub: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: FitnessColors.textSecondary,
+  },
+  statusRight: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  statusPillLabel: {
+    fontSize: 8,
+    fontWeight: '700',
+    letterSpacing: 0.9,
+    color: FitnessColors.textMuted,
+  },
+  statusPillValue: {
+    fontSize: 13,
     fontWeight: '700',
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
-    marginTop: 2,
   },
 });

@@ -29,6 +29,7 @@ import {
   getWorkoutCategoryDe,
   isDistanceEligibleWorkout,
   isMarathonRaceSession,
+  sanitizeTrainingEffortHint,
   type CoachIntensity,
   type SessionDisplayBadgeKind,
   type TrainingPlanSessionRow,
@@ -300,9 +301,12 @@ export function CurrentWeekCard({
                   );
                 })()}
 
-                {session.target_hr_hint ? (
-                  <Text style={styles.dayStatMuted}>{session.target_hr_hint}</Text>
-                ) : null}
+                {(() => {
+                  const displayEffortHint = sanitizeTrainingEffortHint(session.target_hr_hint);
+                  return displayEffortHint ? (
+                    <Text style={styles.dayStatMuted}>{displayEffortHint}</Text>
+                  ) : null;
+                })()}
 
                 {session.notes ? <Text style={styles.dayNotes}>{session.notes}</Text> : null}
 

@@ -69,6 +69,7 @@ export function buildCoachGoalAssessment(
     projectedPeakWeeklyKm: blueprint.peakWeeklyKm,
     projectedMaxLongRunKm: maxTrainingLongRunKm,
     currentWeekNumber: 1,
+    recovery: ctx.recovery ?? null,
   });
 }
 
@@ -192,6 +193,8 @@ export interface GeneratePlanRequestInput {
   targetDate?: string;
   /** Optionaler geplanter Trainingsbeginn YYYY-MM-DD (>= heute, z. B. Montag 2026-11-30). */
   startDate?: string;
+  /** Phase 4.3.19: Ausdrueckliche Nutzerentscheidung, alte W01 zu ueberspringen (alte W02 -> neue W01, 19 Wochen). */
+  skipInitialPartialWeek?: boolean;
   /** Optionaler Event-Name (z. B. "Vienna City Marathon 2027"). */
   eventName?: string;
   /** Optionaler zuvor geprüfter Vorschau-Entwurf zur direkten Aktivierung nach erneuter Server-Pruefung. */
@@ -344,10 +347,19 @@ export function parseGenerateRequestBody(rawText: string): GeneratePlanRequestIn
     if (clean.length > 0) eventName = clean;
   }
 
+  let skipInitialPartialWeek: boolean | undefined;
+  if (body.skipInitialPartialWeek !== undefined && body.skipInitialPartialWeek !== null) {
+    if (typeof body.skipInitialPartialWeek !== 'boolean') {
+      throw new Error('skipInitialPartialWeek muss ein Boolean sein.');
+    }
+    skipInitialPartialWeek = body.skipInitialPartialWeek;
+  }
+
   const result: GeneratePlanRequestInput = { planScope, totalWeeks };
   if (mode !== undefined) result.mode = mode;
   if (targetDate !== undefined) result.targetDate = targetDate;
   if (startDate !== undefined) result.startDate = startDate;
+  if (skipInitialPartialWeek !== undefined) result.skipInitialPartialWeek = skipInitialPartialWeek;
   if (eventName !== undefined) result.eventName = eventName;
   if (body.approvedPreview !== undefined && body.approvedPreview !== null) {
     result.approvedPreview = body.approvedPreview;

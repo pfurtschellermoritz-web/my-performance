@@ -9,6 +9,7 @@ import {
 
 interface DashboardCardProps {
   title?: string;
+  accentColor?: string;
   badgeText?: string;
   badgeColor?: string;
   badgeBackground?: string;
@@ -17,8 +18,14 @@ interface DashboardCardProps {
   style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * WHOOP-inspirierte, flache Analyse-Sektion auf tiefschwarzem OLED-Hintergrund.
+ * Verzichtet auf schwere Kartenrahmen und nutzt stattdessen eine klare Trennlinie
+ * und großzügige Typografie-Hierarchie.
+ */
 export function DashboardCard({
   title,
+  accentColor,
   badgeText,
   badgeColor = FitnessColors.textSecondary,
   badgeBackground = FitnessColors.surfaceElevated,
@@ -27,15 +34,26 @@ export function DashboardCard({
   style,
 }: DashboardCardProps) {
   return (
-    <View style={[styles.card, style]}>
+    <View style={[styles.section, style]}>
       {(title || badgeText || rightSlot) && (
         <View style={styles.header}>
-          {title ? <Text style={styles.title}>{title}</Text> : <View />}
+          {title ? (
+            <View style={styles.titleRow}>
+              {accentColor ? (
+                <View style={[styles.accentBar, { backgroundColor: accentColor }]} />
+              ) : null}
+              <Text style={styles.title}>{title}</Text>
+            </View>
+          ) : (
+            <View />
+          )}
           {rightSlot ? (
             rightSlot
           ) : badgeText ? (
             <View style={[styles.badge, { backgroundColor: badgeBackground }]}>
-              <Text style={[styles.badgeText, { color: badgeColor }]}>{badgeText}</Text>
+              <Text style={[styles.badgeText, { color: badgeColor }]} numberOfLines={1}>
+                {badgeText}
+              </Text>
             </View>
           ) : null}
         </View>
@@ -46,35 +64,44 @@ export function DashboardCard({
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: FitnessColors.surface,
-    borderRadius: FitnessRadius.xl,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    padding: FitnessSpacing.xl,
+  section: {
+    borderTopWidth: 1,
+    borderTopColor: FitnessColors.border,
+    paddingTop: FitnessSpacing.xl,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: FitnessSpacing.lg,
+    marginBottom: FitnessSpacing.md + 2,
     gap: FitnessSpacing.sm,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
+  accentBar: {
+    width: 3,
+    height: 13,
+    borderRadius: 2,
+  },
   title: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.4,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.6,
     textTransform: 'uppercase',
-    color: FitnessColors.textSecondary,
+    color: FitnessColors.textPrimary,
   },
   badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: FitnessRadius.pill,
   },
   badgeText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.6,
+    letterSpacing: 0.7,
   },
 });

@@ -12,7 +12,6 @@ import {
 import {
   FitnessColors,
   FitnessRadius,
-  FitnessSpacing,
 } from '@/constants/fitness-theme';
 import type { AmazfitSyncDisplayStatus } from '@/context/sync-context';
 import type { AmazfitSyncSnapshotState } from '@/services/amazfit-sync';
@@ -20,8 +19,6 @@ import {
   formatRelativeAgeDe,
   formatSyncStatusTime,
 } from '@/services/sync-manager';
-
-import { DashboardCard } from './dashboard-card';
 
 interface AmazfitSyncCardProps {
   syncStatus: AmazfitSyncDisplayStatus;
@@ -65,6 +62,7 @@ export function AmazfitSyncCard({
   onWaitForWatch,
   onCancelWait,
 }: AmazfitSyncCardProps) {
+  const [expanded, setExpanded] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
 
@@ -76,7 +74,7 @@ export function AmazfitSyncCard({
   const badge = (() => {
     if (syncStatus === 'waiting_watch') {
       return {
-        text: `WARTE AUF UHR (${waitSecondsLeft}s)`,
+        text: `WARTE (${waitSecondsLeft}s)`,
         color: FitnessColors.trainingBlue,
         bg: FitnessColors.trainingBlueSoft,
       };
@@ -104,7 +102,7 @@ export function AmazfitSyncCard({
     }
     if (isStale24h) {
       return {
-        text: 'VERALTET > 24 STD.',
+        text: '> 24 STD. ALT',
         color: FitnessColors.recoveryRed,
         bg: FitnessColors.recoveryRedSoft,
       };
@@ -124,7 +122,7 @@ export function AmazfitSyncCard({
       };
     }
     return {
-      text: 'NOCH KEIN UPLOAD',
+      text: 'KEIN UPLOAD',
       color: FitnessColors.textSecondary,
       bg: FitnessColors.surfaceElevated,
     };
@@ -148,118 +146,121 @@ export function AmazfitSyncCard({
       : `${state.todaySnapshotCount} ${word} heute`;
   })();
 
-  const connectionSubtitle = (() => {
+  const compactStatusLine = (() => {
     if (syncStatus === 'waiting_watch') {
-      return 'Wartet auf Datenpaket deiner Amazfit Balance 2 (über Zepp-App → Supabase)';
+      return `Warte auf Uhr (${waitSecondsLeft}s)…`;
     }
-    if (isStale24h && state?.lastUploadedAt) {
-      return `Letzter Upload ${formatRelativeAgeDe(state.lastUploadedAt)} – bitte Uhr synchronisieren`;
+    if (isSyncing) {
+      return stepLabel ?? 'Synchronisierung läuft…';
     }
-    if (connectionState === 'due' && state?.lastUploadedAt) {
-      return `Letzter Upload ${formatRelativeAgeDe(state.lastUploadedAt)} – Morgen-/Abend-Sync fällig`;
+    if (state?.lastUploadedAt) {
+      return `Letzter Sync: ${formatRelativeAgeDe(state.lastUploadedAt)}`;
     }
-    if (connectionState === 'fresh' && state?.lastUploadedAt) {
-      return `Zepp-OS-Upload aktiv · zuletzt ${formatRelativeAgeDe(state.lastUploadedAt)}`;
-    }
-    return 'Noch kein Amazfit-Upload in Supabase erkannt';
+    return 'Noch kein Amazfit-Upload erkannt';
   })();
 
   const progressRatio = Math.max(0, Math.min(1, stepIndex / 4));
 
   return (
-    <DashboardCard
-      title="Amazfit Balance 2"
-      badgeText={badge.text}
-      badgeColor={badge.color}
-      badgeBackground={badge.bg}>
-      {/* Warnhinweis, wenn letzte Gesundheitsdaten aelter als 24 Stunden sind */}
-      {isStale24h && !isSyncing && (
-        <View style={styles.staleBanner}>
-          <SymbolView
-            name={{
-              ios: 'exclamationmark.triangle.fill',
-              android: 'warning',
-              web: 'warning',
-            }}
-            size={15}
-            tintColor={FitnessColors.recoveryRed}
-          />
-          <View style={styles.staleTextWrap}>
-            <Text style={styles.staleTitle}>Gesundheitsdaten älter als 24 Stunden</Text>
-            <Text style={styles.staleDesc}>
-              Letzter Amazfit-Upload war {formatRelativeAgeDe(state?.lastUploadedAt)}. Öffne
-              kurz die offizielle Zepp-App am iPhone, synchronisiere auf deiner Balance 2 und
-              tippe hier auf „Jetzt synchronisieren“.
+    <View style={styles.container}>
+      {/* Kompakte Hauptzeile: Status + direkter Sync-Button + Aufklappen */}
+      <View style={styles.compactRow}>
+        <Pressable
+          onPress={() => setExpanded((prev) => !prev)}
+          style={({ pressed }) => [styles.compactLeft, pressed && styles.pressed]}>
+          <View
+            style={[
+              styles.watchIconBox,
+              connectionState === 'fresh' && styles.watchIconBoxFresh,
+              (isStale24h || syncStatus === 'error') && styles.watchIconBoxAlert,
+            ]}>
+            <SymbolView
+              name={{ ios: 'applewatch', android: 'watch', web: 'watch' }}
+              size={15}
+              tintColor={
+                isStale24h || syncStatus === 'error'
+                  ? FitnessColors.recoveryRed
+                  : connectionState === 'fresh'
+                    ? FitnessColors.recoveryGreen
+                    : FitnessColors.trainingBlue
+              }
+            />
+          </View>
+
+          <View style={styles.compactMeta}>
+            <View style={styles.compactTitleRow}>
+              <Text style={styles.compactTitle} numberOfLines={1}>
+                Amazfit Balance 2
+              </Text>
+              <View style={[styles.statusPill, { backgroundColor: badge.bg }]}>
+                <Text style={[styles.statusPillText, { color: badge.color }]}>
+                  {badge.text}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.compactSub} numberOfLines={1}>
+              {compactStatusLine}
             </Text>
           </View>
-        </View>
-      )}
+        </Pressable>
 
-      {/* Verbindungs- & Sync-Status-Uebersicht (unabhaengig von Strava) */}
-      <View style={styles.statusHeaderRow}>
-        <View
-          style={[
-            styles.watchIconBox,
-            connectionState === 'fresh' && styles.watchIconBoxFresh,
-            (isStale24h || syncStatus === 'error') && styles.watchIconBoxAlert,
-          ]}>
-          <SymbolView
-            name={{ ios: 'applewatch', android: 'watch', web: 'watch' }}
-            size={18}
-            tintColor={
-              isStale24h || syncStatus === 'error'
-                ? FitnessColors.recoveryRed
-                : connectionState === 'fresh'
-                  ? FitnessColors.recoveryGreen
-                  : FitnessColors.trainingBlue
-            }
-          />
-        </View>
-        <View style={styles.statusTextWrap}>
-          <Text style={styles.statusTitle}>Verbindung über Zepp-App → Supabase</Text>
-          <Text style={styles.statusSub}>{connectionSubtitle}</Text>
+        <View style={styles.compactActions}>
+          {syncStatus === 'waiting_watch' ? (
+            <Pressable
+              onPress={onCancelWait}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.cancelChip, pressed && styles.pressed]}>
+              <Text style={styles.cancelChipText}>Stopp</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={onSyncNow}
+              disabled={isSyncing}
+              accessibilityRole="button"
+              accessibilityLabel="Jetzt synchronisieren"
+              style={({ pressed }) => [
+                styles.syncChip,
+                (pressed || isSyncing) && styles.pressed,
+              ]}>
+              {isSyncing ? (
+                <ActivityIndicator size="small" color={FitnessColors.background} />
+              ) : (
+                <SymbolView
+                  name={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
+                  size={12}
+                  tintColor={FitnessColors.background}
+                />
+              )}
+              <Text style={styles.syncChipText}>
+                {isSyncing ? 'Prüfe' : 'Sync'}
+              </Text>
+            </Pressable>
+          )}
+
+          <Pressable
+            onPress={() => setExpanded((prev) => !prev)}
+            accessibilityLabel="Amazfit-Details umschalten"
+            style={({ pressed }) => [styles.expandBtn, pressed && styles.pressed]}>
+            <SymbolView
+              name={{
+                ios: expanded ? 'chevron.up' : 'chevron.down',
+                android: expanded ? 'expand_less' : 'expand_more',
+                web: expanded ? 'expand_less' : 'expand_more',
+              }}
+              size={13}
+              tintColor={FitnessColors.textSecondary}
+            />
+          </Pressable>
         </View>
       </View>
 
-      {/* Zwei kompakte Zeit-/Upload-Kacheln (getrennt von Strava) */}
-      <View style={styles.metaGrid}>
-        <View style={styles.metaTile}>
-          <Text style={styles.metaLabel}>LETZTER AMAZFIT-SYNC</Text>
-          <Text style={styles.metaValue} numberOfLines={1}>
-            {state?.lastUploadedAt
-              ? formatSyncStatusTime(state.lastUploadedAt)
-              : 'Noch kein Upload'}
-          </Text>
-          <Text style={styles.metaSub}>
-            {state?.lastUploadedAt
-              ? formatRelativeAgeDe(state.lastUploadedAt)
-              : 'Unabhängig von Strava'}
-          </Text>
-        </View>
-
-        <View style={styles.metaTile}>
-          <Text style={styles.metaLabel}>HEUTE ÜBERTRAGEN</Text>
-          <Text style={styles.metaValue} numberOfLines={1}>
-            {todaySummaryText}
-          </Text>
-          <Text style={styles.metaSub}>
-            {coverage
-              ? `${coverage.transferredCount}/${coverage.totalSupportedCount} Sensorgruppen (${formatShortDateDe(coverage.metricDate)})`
-              : 'Morgen- & Abend-Sync'}
-          </Text>
-        </View>
-      </View>
-
-      {/* Verstaendliche 4-Stufen-Fortschrittsanzeige waehrend des Syncs */}
+      {/* Aktiver 4-Stufen-Fortschritt */}
       {isSyncing && (
         <View style={styles.progressBox}>
           <View style={styles.progressTopRow}>
-            <View style={styles.progressLabelRow}>
-              <ActivityIndicator size="small" color={FitnessColors.trainingBlue} />
-              <Text style={styles.progressStepBadge}>
-                SCHRITT {Math.max(1, stepIndex)} / 4
-              </Text>
-            </View>
+            <Text style={styles.progressStepBadge}>
+              SCHRITT {Math.max(1, stepIndex)} / 4
+            </Text>
             {syncStatus === 'waiting_watch' && waitSecondsLeft > 0 && (
               <Text style={styles.countdownText}>noch {waitSecondsLeft} Sek.</Text>
             )}
@@ -278,6 +279,25 @@ export function AmazfitSyncCard({
         </View>
       )}
 
+      {/* Warnhinweis, wenn Daten > 24 Stunden alt sind */}
+      {isStale24h && !isSyncing && (
+        <View style={styles.staleBanner}>
+          <SymbolView
+            name={{
+              ios: 'exclamationmark.triangle.fill',
+              android: 'warning',
+              web: 'warning',
+            }}
+            size={14}
+            tintColor={FitnessColors.recoveryRed}
+          />
+          <Text style={styles.staleDesc}>
+            Letzter Amazfit-Upload {formatRelativeAgeDe(state?.lastUploadedAt)}. Kurz Zepp-App
+            öffnen, auf der Uhr synchronisieren und oben auf „Sync“ tippen.
+          </Text>
+        </View>
+      )}
+
       {/* Erfolgsmeldung nach neu erkanntem Upload */}
       {syncStatus === 'new_data' && !isSyncing && (
         <View style={styles.successBox}>
@@ -287,7 +307,7 @@ export function AmazfitSyncCard({
               android: 'check_circle',
               web: 'check_circle',
             }}
-            size={15}
+            size={14}
             tintColor={FitnessColors.recoveryGreen}
           />
           <Text style={styles.successText}>
@@ -298,14 +318,14 @@ export function AmazfitSyncCard({
         </View>
       )}
 
-      {/* Coach-Rueckmeldung (nur bei echtem neuem Snapshot) */}
+      {/* Coach-Rueckmeldung */}
       {coachNotice && !isSyncing && (
         <Pressable
           onPress={() => router.navigate('/coach')}
           style={({ pressed }) => [styles.coachNoticeBox, pressed && styles.pressed]}>
           <SymbolView
             name={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }}
-            size={14}
+            size={13}
             tintColor={FitnessColors.coachViolet}
           />
           <Text style={styles.coachNoticeText}>{coachNotice}</Text>
@@ -317,244 +337,186 @@ export function AmazfitSyncCard({
         </Pressable>
       )}
 
-      {/* Hinweis bei manuellem Check ohne neuen Upload (kein Fehler!) */}
+      {/* Hinweis bei manuellem Check ohne neuen Upload */}
       {syncStatus === 'no_new_data' && !isSyncing && (
         <View style={styles.infoBox}>
           <Text style={styles.infoTitle}>Noch kein neuer Upload der Balance 2 gefunden</Text>
           <Text style={styles.infoDesc}>
-            1. Öffne kurz die <Text style={styles.boldText}>offizielle Zepp-App</Text> am
-            iPhone (weckt den Side-Service auf).{'\n'}
-            2. Starte auf deiner <Text style={styles.boldText}>Amazfit Balance 2</Text> „My
-            Performance Sync“ → <Text style={styles.boldText}>Synchronisieren</Text>.{'\n'}
-            3. Tippe hier in <Text style={styles.boldText}>My Performance</Text> auf „Auf Uhr
-            warten (30s)“ oder „Jetzt synchronisieren“.
+            1. Offizielle Zepp-App am iPhone kurz öffnen.{'\n'}
+            2. Auf der Balance 2 „My Performance Sync“ → Synchronisieren starten.{'\n'}
+            3. Hier auf „Auf Uhr warten“ oder „Sync“ tippen.
           </Text>
         </View>
       )}
 
-      {/* Fehlerbox mit sicherer Wiederholungsmoeglichkeit (bestehende Daten bleiben sichtbar) */}
+      {/* Fehlerbox */}
       {syncStatus === 'error' && errorMessage && !isSyncing && (
         <View style={styles.errorBox}>
           <Text style={styles.errorTitle}>Amazfit-Abgleich fehlgeschlagen</Text>
           <Text style={styles.errorText}>{errorMessage}</Text>
-          <Text style={styles.errorSub}>
-            Bereits gespeicherte Gesundheitsdaten bleiben unverändert sichtbar.
-          </Text>
         </View>
       )}
 
-      {/* Aktions-Buttons: Primaer "Jetzt synchronisieren" + "Auf Uhr warten (30s)" / "Abbrechen" */}
-      <View style={styles.actionsRow}>
-        <Pressable
-          onPress={onSyncNow}
-          disabled={isSyncing}
-          accessibilityRole="button"
-          accessibilityLabel="Jetzt synchronisieren"
-          style={({ pressed }) => [
-            styles.primaryButton,
-            (pressed || isSyncing) && styles.pressed,
-          ]}>
-          {isSyncing && syncStatus !== 'waiting_watch' ? (
-            <ActivityIndicator size="small" color={FitnessColors.background} />
-          ) : (
-            <SymbolView
-              name={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
-              size={14}
-              tintColor={FitnessColors.background}
-            />
-          )}
-          <Text style={styles.primaryButtonText}>
-            {syncStatus === 'error'
-              ? 'Erneut versuchen'
-              : isSyncing && syncStatus !== 'waiting_watch'
-                ? 'Prüfe Daten…'
-                : 'Jetzt synchronisieren'}
-          </Text>
-        </Pressable>
-
-        {syncStatus === 'waiting_watch' ? (
-          <Pressable
-            onPress={onCancelWait}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}>
-            <Text style={styles.cancelButtonText}>Abbrechen</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={onWaitForWatch}
-            disabled={isSyncing}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              (pressed || isSyncing) && styles.pressed,
-            ]}>
-            <SymbolView
-              name={{ ios: 'dot.radiowaves.left.and.right', android: 'sensors', web: 'sensors' }}
-              size={14}
-              tintColor={FitnessColors.trainingBlue}
-            />
-            <Text style={styles.secondaryButtonText}>Auf Uhr warten</Text>
-          </Pressable>
-        )}
-      </View>
-
-      {/* Aufklappbare Uebersicht: Uebertragene & fehlende Messwerte + Anleitung */}
-      <View style={styles.footerToggleRow}>
-        <Pressable
-          onPress={() => setShowDetails((prev) => !prev)}
-          style={({ pressed }) => [styles.togglePill, pressed && styles.pressed]}>
-          <Text style={styles.togglePillText}>
-            {coverage
-              ? `Datenabdeckung: ${coverage.transferredCount}/${coverage.totalSupportedCount}`
-              : 'Datenabdeckung ansehen'}
-          </Text>
-          {coverage && coverage.missingGroups.length > 0 && !isNoData && (
-            <View style={styles.missingDot} />
-          )}
-          <SymbolView
-            name={{
-              ios: showDetails ? 'chevron.up' : 'chevron.down',
-              android: showDetails ? 'expand_less' : 'expand_more',
-              web: showDetails ? 'expand_less' : 'expand_more',
-            }}
-            size={11}
-            tintColor={FitnessColors.textSecondary}
-          />
-        </Pressable>
-
-        <Pressable
-          onPress={() => setShowGuide((prev) => !prev)}
-          style={({ pressed }) => [styles.togglePill, pressed && styles.pressed]}>
-          <Text style={styles.togglePillText}>Sync-Ablauf</Text>
-          <SymbolView
-            name={{
-              ios: showGuide ? 'chevron.up' : 'chevron.down',
-              android: showGuide ? 'expand_less' : 'expand_more',
-              web: showGuide ? 'expand_less' : 'expand_more',
-            }}
-            size={11}
-            tintColor={FitnessColors.textSecondary}
-          />
-        </Pressable>
-      </View>
-
-      {/* Detailansicht: Uebertragene Werte, fehlende Messwerte & technisch nicht unterstuetzte Werte */}
-      {showDetails && coverage && (
-        <View style={styles.detailsContainer}>
-          <Text style={styles.detailsSectionTitle}>
-            ÜBERTRAGENE GESUNDHEITSDATEN ({formatShortDateDe(coverage.metricDate)})
-          </Text>
-          <View style={styles.groupList}>
-            {coverage.groups.map((group) => (
-              <View key={group.key} style={styles.groupRow}>
-                <View style={styles.groupLeft}>
-                  <View
-                    style={[
-                      styles.groupDot,
-                      {
-                        backgroundColor: group.transferred
-                          ? FitnessColors.recoveryGreen
-                          : FitnessColors.recoveryYellow,
-                      },
-                    ]}
-                  />
-                  <View style={styles.groupTextWrap}>
-                    <Text style={styles.groupLabel}>{group.label}</Text>
-                    {group.missingNote && (
-                      <Text style={styles.groupMissingNote}>{group.missingNote}</Text>
-                    )}
-                  </View>
-                </View>
-                <Text
-                  style={[
-                    styles.groupValue,
-                    !group.transferred && styles.groupValueMissing,
-                  ]}
-                  numberOfLines={1}>
-                  {group.transferred ? group.valueSummary : 'Fehlt'}
-                </Text>
-              </View>
-            ))}
+      {/* Einklappbare erweiterte Sync-Steuerung & Details */}
+      {expanded && (
+        <View style={styles.expandedArea}>
+          <View style={styles.metaRow}>
+            <View style={styles.metaCol}>
+              <Text style={styles.metaLabel}>LETZTER UPLOAD</Text>
+              <Text style={styles.metaValue} numberOfLines={1}>
+                {state?.lastUploadedAt
+                  ? formatSyncStatusTime(state.lastUploadedAt)
+                  : 'Noch kein Upload'}
+              </Text>
+            </View>
+            <View style={styles.metaCol}>
+              <Text style={styles.metaLabel}>HEUTE</Text>
+              <Text style={styles.metaValue} numberOfLines={1}>
+                {todaySummaryText}
+              </Text>
+            </View>
           </View>
 
-          {coverage.unsupportedMetrics.length > 0 && (
-            <View style={styles.unsupportedSection}>
-              <Text style={styles.detailsSectionTitle}>
-                TECHNISCH NICHT UNTERSTÜTZT (KEIN SYNC-FEHLER)
+          <View style={styles.expandedActions}>
+            <Pressable
+              onPress={onWaitForWatch}
+              disabled={isSyncing}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                (pressed || isSyncing) && styles.pressed,
+              ]}>
+              <SymbolView
+                name={{
+                  ios: 'dot.radiowaves.left.and.right',
+                  android: 'sensors',
+                  web: 'sensors',
+                }}
+                size={13}
+                tintColor={FitnessColors.trainingBlue}
+              />
+              <Text style={styles.secondaryButtonText}>Auf Uhr warten (30s)</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setShowDetails((prev) => !prev)}
+              style={({ pressed }) => [styles.togglePill, pressed && styles.pressed]}>
+              <Text style={styles.togglePillText}>
+                {coverage
+                  ? `Abdeckung ${coverage.transferredCount}/${coverage.totalSupportedCount}`
+                  : 'Abdeckung'}
               </Text>
-              {coverage.unsupportedMetrics.map((item) => (
-                <View key={item.key} style={styles.unsupportedRow}>
-                  <Text style={styles.unsupportedLabel}>{item.label}</Text>
-                  <Text style={styles.unsupportedReason}>{item.reason}</Text>
+              {coverage && coverage.missingGroups.length > 0 && !isNoData && (
+                <View style={styles.missingDot} />
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => setShowGuide((prev) => !prev)}
+              style={({ pressed }) => [styles.togglePill, pressed && styles.pressed]}>
+              <Text style={styles.togglePillText}>Ablauf</Text>
+            </Pressable>
+          </View>
+
+          {showDetails && coverage && (
+            <View style={styles.detailsContainer}>
+              <Text style={styles.detailsSectionTitle}>
+                ÜBERTRAGENE DATEN ({formatShortDateDe(coverage.metricDate)})
+              </Text>
+              <View style={styles.groupList}>
+                {coverage.groups.map((group) => (
+                  <View key={group.key} style={styles.groupRow}>
+                    <View style={styles.groupLeft}>
+                      <View
+                        style={[
+                          styles.groupDot,
+                          {
+                            backgroundColor: group.transferred
+                              ? FitnessColors.recoveryGreen
+                              : FitnessColors.recoveryYellow,
+                          },
+                        ]}
+                      />
+                      <View style={styles.groupTextWrap}>
+                        <Text style={styles.groupLabel}>{group.label}</Text>
+                        {group.missingNote && (
+                          <Text style={styles.groupMissingNote}>{group.missingNote}</Text>
+                        )}
+                      </View>
+                    </View>
+                    <Text
+                      style={[
+                        styles.groupValue,
+                        !group.transferred && styles.groupValueMissing,
+                      ]}
+                      numberOfLines={1}>
+                      {group.transferred ? group.valueSummary : 'Fehlt'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              {coverage.unsupportedMetrics.length > 0 && (
+                <View style={styles.unsupportedSection}>
+                  <Text style={styles.detailsSectionTitle}>
+                    TECHNISCH NICHT UNTERSTÜTZT
+                  </Text>
+                  {coverage.unsupportedMetrics.map((item) => (
+                    <View key={item.key} style={styles.unsupportedRow}>
+                      <Text style={styles.unsupportedLabel}>{item.label}</Text>
+                      <Text style={styles.unsupportedReason}>{item.reason}</Text>
+                    </View>
+                  ))}
                 </View>
-              ))}
+              )}
+            </View>
+          )}
+
+          {showGuide && (
+            <View style={styles.guideBox}>
+              <Text style={styles.detailsSectionTitle}>
+                MORGEN- &amp; ABEND-ROUTINE (2× TÄGLICH)
+              </Text>
+              <Text style={styles.guideStep}>
+                1. Offizielle Zepp-App (iPhone) kurz öffnen.
+              </Text>
+              <Text style={styles.guideStep}>
+                2. Auf der Amazfit Balance 2 „My Performance Sync“ → Synchronisieren starten.
+              </Text>
+              <Text style={styles.guideStep}>
+                3. Hier in My Performance auf „Sync“ tippen.
+              </Text>
             </View>
           )}
         </View>
       )}
-
-      {/* Kurz-Anleitung: klare Unterscheidung zwischen offizieller Zepp-App und My Performance */}
-      {showGuide && (
-        <View style={styles.guideBox}>
-          <Text style={styles.detailsSectionTitle}>
-            STABILE MORGEN- & ABEND-ROUTINE (2× TÄGLICH)
-          </Text>
-          <Text style={styles.guideStep}>
-            <Text style={styles.boldText}>1. Offizielle Zepp-App (iPhone):</Text> Kurz öffnen,
-            damit iOS den Zepp-OS-Side-Service aufweckt.
-          </Text>
-          <Text style={styles.guideStep}>
-            <Text style={styles.boldText}>2. Amazfit Balance 2:</Text> „My Performance Sync“
-            öffnen und auf <Text style={styles.boldText}>Synchronisieren</Text> tippen (bis
-            „Backend-Upload OK“ erscheint).
-          </Text>
-          <Text style={styles.guideStep}>
-            <Text style={styles.boldText}>3. My Performance (diese App):</Text> Hier auf{' '}
-            <Text style={styles.boldText}>Jetzt synchronisieren</Text> tippen – Dashboard und
-            KI-Laufcoach aktualisieren sich automatisch, ohne deinen aktiven Trainingsplan zu
-            verändern.
-          </Text>
-        </View>
-      )}
-    </DashboardCard>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  staleBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: FitnessColors.recoveryRedSoft,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 77, 94, 0.38)',
-    padding: 12,
-    marginBottom: FitnessSpacing.md,
+  container: {
+    backgroundColor: FitnessColors.surface,
+    borderRadius: FitnessRadius.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
   },
-  staleTextWrap: {
-    flex: 1,
-    gap: 3,
-  },
-  staleTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: FitnessColors.recoveryRed,
-  },
-  staleDesc: {
-    fontSize: 11,
-    lineHeight: 16,
-    color: FitnessColors.textPrimary,
-  },
-  statusHeaderRow: {
+  compactRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  compactLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   watchIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: FitnessRadius.md,
+    width: 32,
+    height: 32,
+    borderRadius: FitnessRadius.sm,
     backgroundColor: FitnessColors.trainingBlueSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -565,33 +527,201 @@ const styles = StyleSheet.create({
   watchIconBoxAlert: {
     backgroundColor: FitnessColors.recoveryRedSoft,
   },
-  statusTextWrap: {
+  compactMeta: {
     flex: 1,
     gap: 2,
   },
-  statusTitle: {
+  compactTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  compactTitle: {
     fontSize: 13,
     fontWeight: '700',
     color: FitnessColors.textPrimary,
   },
-  statusSub: {
+  statusPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: FitnessRadius.pill,
+  },
+  statusPillText: {
+    fontSize: 8,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  compactSub: {
+    fontSize: 11,
+    color: FitnessColors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  compactActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  syncChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: FitnessColors.recoveryGreen,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: FitnessRadius.pill,
+  },
+  syncChipText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: FitnessColors.background,
+  },
+  cancelChip: {
+    backgroundColor: FitnessColors.recoveryRedSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: FitnessRadius.pill,
+  },
+  cancelChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: FitnessColors.recoveryRed,
+  },
+  expandBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: FitnessColors.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: {
+    opacity: 0.75,
+  },
+  progressBox: {
+    backgroundColor: FitnessColors.trainingBlueSoft,
+    borderRadius: FitnessRadius.md,
+    padding: 10,
+    gap: 5,
+  },
+  progressTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  progressStepBadge: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    color: FitnessColors.trainingBlue,
+  },
+  countdownText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: FitnessColors.trainingBlue,
+    fontVariant: ['tabular-nums'],
+  },
+  progressLabel: {
+    fontSize: 11,
+    color: FitnessColors.textPrimary,
+  },
+  progressTrack: {
+    height: 4,
+    borderRadius: FitnessRadius.pill,
+    backgroundColor: FitnessColors.surface,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: FitnessRadius.pill,
+    backgroundColor: FitnessColors.trainingBlue,
+  },
+  staleBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: FitnessColors.recoveryRedSoft,
+    borderRadius: FitnessRadius.md,
+    padding: 10,
+  },
+  staleDesc: {
+    flex: 1,
     fontSize: 11,
     lineHeight: 15,
-    color: FitnessColors.textSecondary,
+    color: FitnessColors.textPrimary,
   },
-  metaGrid: {
+  successBox: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: FitnessSpacing.md,
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: FitnessColors.recoveryGreenSoft,
+    borderRadius: FitnessRadius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
-  metaTile: {
+  successText: {
     flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: FitnessColors.recoveryGreen,
+  },
+  coachNoticeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: FitnessColors.coachVioletSoft,
+    borderRadius: FitnessRadius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  coachNoticeText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: FitnessColors.coachViolet,
+  },
+  infoBox: {
     backgroundColor: FitnessColors.surfaceElevated,
     borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
+    padding: 10,
+    gap: 4,
+  },
+  infoTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: FitnessColors.recoveryYellow,
+  },
+  infoDesc: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: FitnessColors.textSecondary,
+  },
+  errorBox: {
+    backgroundColor: FitnessColors.recoveryRedSoft,
+    borderRadius: FitnessRadius.md,
+    padding: 10,
+    gap: 3,
+  },
+  errorTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: FitnessColors.recoveryRed,
+  },
+  errorText: {
+    fontSize: 11,
+    color: FitnessColors.textPrimary,
+  },
+  expandedArea: {
+    borderTopWidth: 1,
+    borderTopColor: FitnessColors.border,
+    paddingTop: 10,
+    gap: 10,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  metaCol: {
+    flex: 1,
     gap: 2,
   },
   metaLabel: {
@@ -602,217 +732,35 @@ const styles = StyleSheet.create({
   },
   metaValue: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '700',
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  metaSub: {
-    fontSize: 10,
-    color: FitnessColors.textSecondary,
-  },
-  progressBox: {
-    marginTop: FitnessSpacing.md,
-    backgroundColor: FitnessColors.trainingBlueSoft,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(77, 166, 255, 0.35)',
-    padding: 12,
-    gap: 7,
-  },
-  progressTopRow: {
+  expandedActions: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
-  },
-  progressLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  progressStepBadge: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-    color: FitnessColors.trainingBlue,
-  },
-  countdownText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: FitnessColors.trainingBlue,
-    fontVariant: ['tabular-nums'],
-  },
-  progressLabel: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: FitnessColors.textPrimary,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: FitnessRadius.pill,
-    backgroundColor: FitnessColors.surface,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: FitnessRadius.pill,
-    backgroundColor: FitnessColors.trainingBlue,
-  },
-  successBox: {
-    marginTop: FitnessSpacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: FitnessColors.recoveryGreenSoft,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.recoveryGreenBorder,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-  },
-  successText: {
-    flex: 1,
-    fontSize: 11,
-    lineHeight: 16,
-    fontWeight: '600',
-    color: FitnessColors.recoveryGreen,
-  },
-  coachNoticeBox: {
-    marginTop: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: FitnessColors.coachVioletSoft,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.35)',
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-  },
-  coachNoticeText: {
-    flex: 1,
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: '600',
-    color: FitnessColors.coachViolet,
-  },
-  infoBox: {
-    marginTop: FitnessSpacing.md,
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    padding: 12,
-    gap: 5,
-  },
-  infoTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: FitnessColors.recoveryYellow,
-  },
-  infoDesc: {
-    fontSize: 11,
-    lineHeight: 17,
-    color: FitnessColors.textSecondary,
-  },
-  boldText: {
-    fontWeight: '700',
-    color: FitnessColors.textPrimary,
-  },
-  errorBox: {
-    marginTop: FitnessSpacing.md,
-    backgroundColor: FitnessColors.recoveryRedSoft,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 77, 94, 0.38)',
-    padding: 12,
-    gap: 4,
-  },
-  errorTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: FitnessColors.recoveryRed,
-  },
-  errorText: {
-    fontSize: 11,
-    lineHeight: 16,
-    color: FitnessColors.textPrimary,
-  },
-  errorSub: {
-    fontSize: 10,
-    color: FitnessColors.textSecondary,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: FitnessSpacing.md,
-  },
-  primaryButton: {
-    flex: 1.35,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    backgroundColor: FitnessColors.recoveryGreen,
-    borderRadius: FitnessRadius.md,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-  },
-  primaryButtonText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: FitnessColors.background,
   },
   secondaryButton: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: FitnessColors.trainingBlueSoft,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(77, 166, 255, 0.32)',
-    paddingVertical: 11,
+    borderRadius: FitnessRadius.pill,
     paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   secondaryButtonText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     color: FitnessColors.trainingBlue,
-  },
-  cancelButton: {
-    flex: 0.9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: FitnessColors.recoveryRedSoft,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 77, 94, 0.35)',
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-  },
-  cancelButtonText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: FitnessColors.recoveryRed,
-  },
-  pressed: {
-    opacity: 0.78,
-  },
-  footerToggleRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: FitnessSpacing.md,
   },
   togglePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: FitnessColors.surfaceElevated,
     borderRadius: FitnessRadius.pill,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
@@ -828,86 +776,70 @@ const styles = StyleSheet.create({
     backgroundColor: FitnessColors.recoveryYellow,
   },
   detailsContainer: {
-    marginTop: FitnessSpacing.md,
-    paddingTop: FitnessSpacing.md,
-    borderTopWidth: 1,
-    borderTopColor: FitnessColors.border,
-    gap: 10,
+    backgroundColor: FitnessColors.surfaceElevated,
+    borderRadius: FitnessRadius.md,
+    padding: 10,
+    gap: 8,
   },
   detailsSectionTitle: {
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: 1,
     color: FitnessColors.textMuted,
   },
   groupList: {
-    gap: 7,
+    gap: 6,
   },
   groupRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.sm,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    alignItems: 'center',
+    gap: 8,
   },
   groupLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
     flex: 1,
   },
   groupDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   groupTextWrap: {
     flex: 1,
-    gap: 1,
   },
   groupLabel: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
     color: FitnessColors.textPrimary,
   },
   groupMissingNote: {
     fontSize: 10,
-    color: FitnessColors.recoveryYellow,
+    color: FitnessColors.textMuted,
   },
   groupValue: {
     fontSize: 11,
     fontWeight: '700',
     color: FitnessColors.textSecondary,
     fontVariant: ['tabular-nums'],
-    maxWidth: '46%',
-    textAlign: 'right',
   },
   groupValueMissing: {
     color: FitnessColors.recoveryYellow,
   },
   unsupportedSection: {
-    gap: 6,
-    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: FitnessColors.border,
+    paddingTop: 8,
+    gap: 4,
   },
   unsupportedRow: {
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.sm,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 2,
+    gap: 1,
   },
   unsupportedLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: FitnessColors.textSecondary,
   },
   unsupportedReason: {
@@ -915,13 +847,10 @@ const styles = StyleSheet.create({
     color: FitnessColors.textMuted,
   },
   guideBox: {
-    marginTop: FitnessSpacing.md,
-    padding: 12,
     backgroundColor: FitnessColors.surfaceElevated,
     borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    gap: 6,
+    padding: 10,
+    gap: 4,
   },
   guideStep: {
     fontSize: 11,

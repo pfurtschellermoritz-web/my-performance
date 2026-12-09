@@ -20,6 +20,7 @@ export function RecentDaysCard({ days, title = 'Erfasste Tage' }: RecentDaysCard
   return (
     <DashboardCard
       title={title}
+      accentColor={FitnessColors.recoveryGreen}
       badgeText={`${days.length} ${days.length === 1 ? 'TAG' : 'TAGE'}`}
       badgeColor={FitnessColors.recoveryGreen}
       badgeBackground={FitnessColors.recoveryGreenSoft}>

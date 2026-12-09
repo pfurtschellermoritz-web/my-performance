@@ -11,7 +11,6 @@ import {
 import {
   FitnessColors,
   FitnessRadius,
-  FitnessSpacing,
 } from '@/constants/fitness-theme';
 import {
   isDistanceEligibleWorkout,

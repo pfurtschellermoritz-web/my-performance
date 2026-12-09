@@ -23,7 +23,8 @@ export function TrainingCard({ data }: TrainingCardProps) {
 
   return (
     <DashboardCard
-      title="Training & Belastung"
+      title="Training & Performance"
+      accentColor={FitnessColors.trainingBlue}
       badgeText={data.badgeText}
       badgeColor={FitnessColors.trainingBlue}
       badgeBackground={FitnessColors.trainingBlueSoft}>
@@ -91,8 +92,8 @@ export function TrainingCard({ data }: TrainingCardProps) {
             <Text style={styles.sourceMeta}>{data.subtitle}</Text>
           </View>
 
-          <View style={styles.statsGrid}>
-            <View style={styles.statTile}>
+          <View style={styles.heroMetricsRow}>
+            <View style={styles.heroMetricCol}>
               <Text style={styles.statLabel}>VO2MAX</Text>
               <View style={styles.statValueRow}>
                 <Text style={[styles.statValue, data.vo2Max === null && styles.mutedValue]}>
@@ -105,7 +106,9 @@ export function TrainingCard({ data }: TrainingCardProps) {
               </Text>
             </View>
 
-            <View style={styles.statTile}>
+            <View style={styles.heroMetricDivider} />
+
+            <View style={styles.heroMetricCol}>
               <Text style={styles.statLabel}>TRAINING LOAD</Text>
               <View style={styles.statValueRow}>
                 <Text style={[styles.statValue, data.trainingLoad === null && styles.mutedValue]}>
@@ -132,9 +135,6 @@ export function TrainingCard({ data }: TrainingCardProps) {
                 data.fullRecoveryTimeRaw === null && styles.mutedValue,
               ]}>
               {data.fullRecoveryTimeRaw !== null ? data.fullRecoveryTimeRaw : 'Nicht verfügbar'}
-            </Text>
-            <Text style={styles.recoveryRawHint}>
-              Originalwert direkt aus Zepp OS ohne Einheiten-Annahme.
             </Text>
           </View>
 
@@ -372,6 +372,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: FitnessColors.textSecondary,
   },
+  heroMetricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: FitnessColors.surface,
+    borderRadius: FitnessRadius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  heroMetricCol: {
+    flex: 1,
+  },
+  heroMetricDivider: {
+    width: 1,
+    height: 46,
+    backgroundColor: FitnessColors.border,
+    marginHorizontal: 12,
+  },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -380,10 +397,8 @@ const styles = StyleSheet.create({
   statTile: {
     width: '48%',
     flexGrow: 1,
-    backgroundColor: FitnessColors.surfaceElevated,
+    backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
@@ -422,12 +437,10 @@ const styles = StyleSheet.create({
   },
   recoveryRawBox: {
     marginTop: 10,
-    backgroundColor: FitnessColors.surfaceElevated,
+    backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
     gap: 4,
   },
   recoveryRawHeader: {
@@ -555,10 +568,8 @@ const styles = StyleSheet.create({
     color: FitnessColors.textSecondary,
   },
   latestBox: {
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
+    backgroundColor: FitnessColors.surface,
+    borderRadius: FitnessRadius.lg,
     padding: 14,
     gap: 12,
   },
@@ -601,10 +612,8 @@ const styles = StyleSheet.create({
   latestTile: {
     width: '48%',
     flexGrow: 1,
-    backgroundColor: FitnessColors.surface,
+    backgroundColor: FitnessColors.surfaceElevated,
     borderRadius: FitnessRadius.sm,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
     paddingHorizontal: 10,
     paddingVertical: 8,
     gap: 2,

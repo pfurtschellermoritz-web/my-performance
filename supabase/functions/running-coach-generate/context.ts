@@ -6,6 +6,10 @@ import {
   RACE_BENCHMARK_LOOKBACK_DAYS,
   type RaceBenchmarkInput,
 } from '../_shared/coach-rules.ts';
+import {
+  loadServerRecoveryContext,
+  type CoachRecoveryContext,
+} from '../_shared/recovery-context.ts';
 
 export type GoalType = '5k' | '10k' | 'half_marathon' | 'marathon' | 'general_fitness';
 export type ExperienceLevel = 'beginner' | 'intermediate' | 'advanced';
@@ -82,6 +86,8 @@ export interface CoachInputContext {
     hasHrvData: boolean;
     latestHrvRmssdMs: number | null;
   };
+  /** Serverseitig berechneter Recovery-Kontext (Phase 4.2.2 – ohne Check-in-Freitextnotizen). */
+  recovery?: CoachRecoveryContext;
   unavailableMetrics: string[];
 }
 
@@ -99,6 +105,16 @@ export interface DataContextSummary {
   latestRestingHrBpm: number | null;
   latestTrainingLoad: number | null;
   latestVo2Max: number | null;
+  recoverySummary?: {
+    score: number | null;
+    status: string;
+    confidence: string;
+    coveragePct: number;
+    recommendedMaxIntensity: string;
+    hrvBaselineStatus: string;
+    hasTodayCheckIn: boolean;
+    safetyOverrideActive: boolean;
+  };
   unavailableMetrics: string[];
 }
 
@@ -184,41 +200,43 @@ export async function loadCoachInputContext(
     };
   });
 
-  const [profileRes, activitiesRes, raceActivitiesRes, healthRes] = await Promise.all([
-    adminClient
-      .from('running_coach_profiles')
-      .select('goal_type, goal_target_date, goal_target_time_sec, runs_per_week, experience_level, notes')
-      .eq('user_id', userId)
-      .maybeSingle(),
-    adminClient
-      .from('strava_activities')
-      .select(
-        'name, sport_type, activity_category, activity_date, moving_time_sec, distance_m, total_elevation_gain_m, average_pace_sec_per_km, has_heartrate, average_heartrate, max_heartrate'
-      )
-      .eq('user_id', userId)
-      .gte('activity_date', activitiesSinceIso)
-      .order('start_date', { ascending: false })
-      .limit(MAX_ACTIVITIES_FETCH),
-    adminClient
-      .from('strava_activities')
-      .select(
-        'activity_date, sport_type, activity_category, distance_m, elapsed_time_sec, is_manual, trainer, raw_summary'
-      )
-      .eq('user_id', userId)
-      .eq('activity_category', 'running')
-      .gte('activity_date', raceActivitiesSinceIso)
-      .order('start_date', { ascending: false })
-      .limit(MAX_RACE_ACTIVITIES_FETCH),
-    adminClient
-      .from('daily_health_metrics')
-      .select(
-        'metric_date, resting_hr_bpm, hr_avg_bpm, sleep_total_minutes, sleep_score, stress_avg, spo2_avg_pct, steps, vo2_max, training_load, full_recovery_time_raw, hrv_rmssd_ms'
-      )
-      .eq('user_id', userId)
-      .gte('metric_date', healthSinceIso)
-      .order('metric_date', { ascending: false })
-      .limit(MAX_HEALTH_DAYS_FETCH),
-  ]);
+  const [profileRes, activitiesRes, raceActivitiesRes, healthRes, recoveryResult] =
+    await Promise.all([
+      adminClient
+        .from('running_coach_profiles')
+        .select('goal_type, goal_target_date, goal_target_time_sec, runs_per_week, experience_level, notes')
+        .eq('user_id', userId)
+        .maybeSingle(),
+      adminClient
+        .from('strava_activities')
+        .select(
+          'name, sport_type, activity_category, activity_date, moving_time_sec, distance_m, total_elevation_gain_m, average_pace_sec_per_km, has_heartrate, average_heartrate, max_heartrate'
+        )
+        .eq('user_id', userId)
+        .gte('activity_date', activitiesSinceIso)
+        .order('start_date', { ascending: false })
+        .limit(MAX_ACTIVITIES_FETCH),
+      adminClient
+        .from('strava_activities')
+        .select(
+          'activity_date, sport_type, activity_category, distance_m, elapsed_time_sec, is_manual, trainer, raw_summary'
+        )
+        .eq('user_id', userId)
+        .eq('activity_category', 'running')
+        .gte('activity_date', raceActivitiesSinceIso)
+        .order('start_date', { ascending: false })
+        .limit(MAX_RACE_ACTIVITIES_FETCH),
+      adminClient
+        .from('daily_health_metrics')
+        .select(
+          'metric_date, resting_hr_bpm, hr_avg_bpm, sleep_total_minutes, sleep_score, stress_avg, spo2_avg_pct, steps, vo2_max, training_load, full_recovery_time_raw, hrv_rmssd_ms'
+        )
+        .eq('user_id', userId)
+        .gte('metric_date', healthSinceIso)
+        .order('metric_date', { ascending: false })
+        .limit(MAX_HEALTH_DAYS_FETCH),
+      loadServerRecoveryContext(adminClient, userId, todayIso),
+    ]);
 
   if (profileRes.error) {
     console.error('[running-coach] Profilabfrage fehlgeschlagen:', profileRes.error.code);
@@ -403,13 +421,26 @@ export async function loadCoachInputContext(
   const avgSleep7d = avgOf(health7d.map((r) => r.sleep_total_minutes));
   const avgStress7d = avgOf(health7d.map((r) => r.stress_avg));
 
+  const recoveryContext = recoveryResult.context;
+
   const latestHrv =
-    healthRows.find((r) => r.hrv_rmssd_ms !== null)?.hrv_rmssd_ms ?? null;
+    recoveryContext.factors.hrv.latestMs ??
+    (healthRows.find((r) => r.hrv_rmssd_ms !== null)?.hrv_rmssd_ms ?? null);
   const hasHrvData = latestHrv !== null;
 
   // Fehlende Kennzahlen transparent auflisten (niemals erfinden!)
-  const unavailableMetrics: string[] = ['recovery_score'];
-  if (!hasHrvData) unavailableMetrics.push('hrv_rmssd_ms');
+  const unavailableMetrics: string[] = [];
+  if (recoveryContext.score === null) {
+    unavailableMetrics.push('recovery_score');
+  }
+  if (!hasHrvData) {
+    unavailableMetrics.push('hrv_rmssd_ms');
+  } else if (recoveryContext.factors.hrv.baselineStatus === 'building') {
+    unavailableMetrics.push('hrv_baseline_building');
+  }
+  if (!recoveryContext.checkIn.hasTodayCheckIn) {
+    unavailableMetrics.push('today_recovery_checkin');
+  }
   if (activities.length === 0) unavailableMetrics.push('strava_activities');
   else if (runsLast28Days === 0 && longestRunMeters === 0) {
     unavailableMetrics.push('running_history_last_8_weeks');
@@ -464,6 +495,7 @@ export async function loadCoachInputContext(
       hasHrvData,
       latestHrvRmssdMs: latestHrv !== null ? Number(latestHrv) : null,
     },
+    recovery: recoveryContext,
     unavailableMetrics,
   };
 }
@@ -483,6 +515,20 @@ export function buildDataContextSummary(ctx: CoachInputContext): DataContextSumm
     latestRestingHrBpm: ctx.healthStats.latestRestingHrBpm,
     latestTrainingLoad: ctx.healthStats.latestTrainingLoad,
     latestVo2Max: ctx.healthStats.latestVo2Max,
+    ...(ctx.recovery
+      ? {
+          recoverySummary: {
+            score: ctx.recovery.score,
+            status: ctx.recovery.status,
+            confidence: ctx.recovery.confidence,
+            coveragePct: ctx.recovery.coveragePct,
+            recommendedMaxIntensity: ctx.recovery.recommendedMaxIntensity,
+            hrvBaselineStatus: ctx.recovery.factors.hrv.baselineStatus,
+            hasTodayCheckIn: ctx.recovery.checkIn.hasTodayCheckIn,
+            safetyOverrideActive: ctx.recovery.safetyOverride.active,
+          },
+        }
+      : {}),
     unavailableMetrics: ctx.unavailableMetrics,
   };
 }

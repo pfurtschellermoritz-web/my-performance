@@ -2,6 +2,7 @@ import { handleCorsPreflight, jsonResponse } from '../_shared/cors.ts';
 import {
   buildDeterministicPreviewWeekSessions,
   buildPeriodizationBlueprint,
+  evaluateMarathonReadiness,
   validatePlanBeforeActivation,
 } from '../_shared/coach-rules.ts';
 import {
@@ -101,10 +102,44 @@ Deno.serve(async (req: Request) => {
         strengthSessionsLast28Days: effectiveContext.runningStats.strengthSessionsLast28Days,
         profileNotes: effectiveProfile.notes,
       },
+      recovery: effectiveContext.recovery ?? null,
       requestedWeeks: requestInput.totalWeeks,
       requestedStartDate: requestInput.startDate ?? null,
+      skipInitialPartialWeek: Boolean(requestInput.skipInitialPartialWeek),
       eventName: requestInput.eventName ?? null,
     });
+
+    // 4a. Sportliche Marathon-Eignungspruefung (Phase 4.3.10):
+    //     Reicht die Trainingsbasis fuer einen 42,195-km-Marathonblock nicht aus, wird weder
+    //     eine Vorschau erzeugt noch eine Aktivierung ermoeglicht – stattdessen folgt eine klare Begruendung.
+    const marathonReadiness = evaluateMarathonReadiness({
+      blueprint,
+      profile: {
+        goalType: effectiveProfile.goalType,
+        goalTargetDate: effectiveProfile.goalTargetDate,
+        goalTargetTimeSec: effectiveProfile.goalTargetTimeSec,
+        runsPerWeek: effectiveProfile.runsPerWeek,
+        experienceLevel: effectiveProfile.experienceLevel,
+      },
+      history: {
+        avgWeeklyRunKm4Weeks: effectiveContext.runningStats.avgWeeklyRunKm4Weeks,
+        runKmLast7Days: effectiveContext.runningStats.runKmLast7Days,
+        longestRunKmLast8Weeks: effectiveContext.runningStats.longestRunKmLast8Weeks,
+        runsLast28Days: effectiveContext.runningStats.runsLast28Days,
+        avgRunPaceSecPerKm: effectiveContext.runningStats.avgRunPaceSecPerKm,
+      },
+    });
+
+    if (!marathonReadiness.isEligible) {
+      return jsonResponse(
+        {
+          error: marathonReadiness.summaryDe,
+          code: 'MARATHON_READINESS_INSUFFICIENT',
+          marathonReadiness,
+        },
+        422
+      );
+    }
 
     // 4b. Deterministische A-/B-/C-Zielbewertung anhand echter Strava-, Wettkampf- & Amazfit-Daten
     const goalAssessment = buildCoachGoalAssessment(effectiveContext, blueprint);
@@ -246,6 +281,12 @@ Deno.serve(async (req: Request) => {
           raceDate: blueprint.raceDate ?? effectiveProfile.goalTargetDate,
           eventName: blueprint.eventName,
           includeStrengthSessions: includeStrengthInPreview,
+          recovery: effectiveContext.recovery ?? null,
+          trainingMode: blueprint.trainingMode?.mode,
+          hasProvenLoadTolerance:
+            blueprint.trainingMode?.mode === 'performance' &&
+            !blueprint.trainingMode.multiDayFatigueDetected &&
+            !blueprint.trainingMode.safetyOverrideActive,
         });
 
         return weekSessions.map((day) => {
@@ -296,6 +337,7 @@ Deno.serve(async (req: Request) => {
         raceDate: blueprint.raceDate,
         eventName: blueprint.eventName,
         transitionPeriod: blueprint.transitionPeriod,
+        trainingMode: blueprint.trainingMode ?? null,
         qualityValidation: validation,
         goalAssessment,
         approvedPreview: generated,

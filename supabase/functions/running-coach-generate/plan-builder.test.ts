@@ -18,7 +18,11 @@
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
-import { buildPeriodizationBlueprint } from '../_shared/coach-rules.ts';
+import {
+  buildDeterministicPreviewWeekSessions,
+  buildPeriodizationBlueprint,
+  evaluateWeek1HistoryEntryCap,
+} from '../_shared/coach-rules.ts';
 import { normalizeStravaActivity } from '../_shared/strava.ts';
 import { loadCoachInputContext, type CoachInputContext } from './context.ts';
 import {
@@ -1348,6 +1352,314 @@ test('Phase 10.7 End-to-End (16,9 km Basis): Woche-1-Tempo (4,6 km @ 5:10-5:25) 
       s.target_hr_hint && /Gesprächstest/i.test(s.target_hr_hint) && /RPE/i.test(s.target_hr_hint),
       `Lauf ${s.session_date} hat keinen Gespraechstest/RPE-Hinweis: ${s.target_hr_hint}`
     );
+  }
+});
+
+test('Phase 4.3.21: Unzureichende 7-Tage-Daten (7,1 km) bei skipInitialPartialWeek erzeugen konservativen, konsistenten 19-Wo.-Plan ohne W02-Sprung', async () => {
+  for (const avg4w of [19.3, 16.9]) {
+    const ctx: CoachInputContext = {
+      todayDateVienna: '2026-12-06',
+      upcoming7Days: [
+        { dayOffset: 0, date: '2026-12-06', weekday: 'So' },
+        { dayOffset: 1, date: '2026-12-07', weekday: 'Mo' },
+        { dayOffset: 2, date: '2026-12-08', weekday: 'Di' },
+        { dayOffset: 3, date: '2026-12-09', weekday: 'Mi' },
+        { dayOffset: 4, date: '2026-12-10', weekday: 'Do' },
+        { dayOffset: 5, date: '2026-12-11', weekday: 'Fr' },
+        { dayOffset: 6, date: '2026-12-12', weekday: 'Sa' },
+      ],
+      profile: {
+        hasCustomProfile: true,
+        goalType: 'marathon',
+        goalTargetDate: '2027-04-18',
+        goalTargetTimeSec: 13800,
+        runsPerWeek: 4,
+        experienceLevel: 'intermediate',
+        notes: null,
+      },
+      runningStats: {
+        runsLast7Days: 1,
+        runKmLast7Days: 7.1,
+        runsLast28Days: 10,
+        runKmLast28Days: Math.round(avg4w * 4 * 10) / 10,
+        avgWeeklyRunKm4Weeks: avg4w,
+        longestRunKmLast8Weeks: 13.1,
+        avgRunPaceSecPerKm: 330,
+        avgRunPaceFormatted: '5:30 min/km',
+        avgRunHrBpm: 158,
+        daysSinceLastRun: 2,
+        strengthSessionsLast7Days: 1,
+        strengthSessionsLast28Days: 4,
+        totalActivitiesAnalyzed: 14,
+        weeklyBreakdown: [],
+      },
+      recentActivities: [],
+      healthStats: {
+        trackedDaysLast14Days: 14,
+        latestDate: '2026-12-06',
+        latestRestingHrBpm: 48,
+        avgRestingHrBpm7d: 48,
+        latestSleepMinutes: 460,
+        avgSleepMinutes7d: 455,
+        latestSleepScore: 84,
+        latestStressAvg: 26,
+        avgStress7d: 28,
+        latestSpo2AvgPct: 98,
+        latestSteps: 9500,
+        latestVo2Max: 52,
+        latestTrainingLoad: 48,
+        latestFullRecoveryTimeRaw: null,
+        hasHrvData: false,
+        latestHrvRmssdMs: null,
+      },
+      unavailableMetrics: ['hrv_rmssd_ms', 'recovery_score'],
+    };
+
+    const blueprint = buildPeriodizationBlueprint({
+      todayVienna: ctx.todayDateVienna,
+      planScope: 'marathon_block',
+      profile: ctx.profile,
+      history: {
+        avgWeeklyRunKm4Weeks: ctx.runningStats.avgWeeklyRunKm4Weeks,
+        runKmLast7Days: ctx.runningStats.runKmLast7Days,
+        longestRunKmLast8Weeks: ctx.runningStats.longestRunKmLast8Weeks,
+        runsLast28Days: ctx.runningStats.runsLast28Days,
+        avgRunPaceSecPerKm: ctx.runningStats.avgRunPaceSecPerKm,
+      },
+      fitnessSignals: {
+        vo2Max: ctx.healthStats.latestVo2Max,
+        restingHrBpm: ctx.healthStats.avgRestingHrBpm7d,
+        avgSleepMinutes7d: ctx.healthStats.avgSleepMinutes7d,
+        avgStress7d: ctx.healthStats.avgStress7d,
+      },
+      requestedWeeks: 20,
+      skipInitialPartialWeek: true,
+      eventName: 'Vienna City Marathon 2027',
+    });
+
+    // Exakt 19 volle Wochen ab Mo 07.12.2026 bis So 18.04.2027, OHNE Option-2-Ausnahme
+    assert.equal(blueprint.totalWeeks, 19);
+    assert.equal(blueprint.startDate, '2026-12-07');
+    assert.equal(blueprint.endDate, '2027-04-18');
+    assert.notEqual(blueprint.skippedInitialWeek, true);
+    assert.ok(blueprint.weeks.some((w) => w.includeMarathonPace === true));
+    assert.equal(blueprint.weeks[15].weekType, 'peak');
+    assert.equal(blueprint.weeks[16].weekType, 'taper');
+    assert.equal(blueprint.weeks[17].weekType, 'taper');
+    assert.equal(blueprint.weeks[18].weekType, 'race');
+
+    const w1Sessions = buildDeterministicPreviewWeekSessions({
+      week: blueprint.weeks[0],
+      profile: ctx.profile,
+      avgRunPaceSecPerKm: ctx.runningStats.avgRunPaceSecPerKm,
+      targetRacePaceSecPerKm: blueprint.targetRacePaceSecPerKm,
+      raceDate: blueprint.raceDate,
+      eventName: blueprint.eventName,
+    });
+    const rawGemini = {
+      daily: {
+        title: 'Lockerer Uebergangslauf',
+        summary: 'Lockerer Lauf vor Trainingsstart am Montag.',
+        workoutType: 'easy_run',
+        workoutTypeLabel: 'Grundlagenlauf',
+        intensity: 'low',
+        targetDurationMin: 30,
+        targetDistanceKm: 5.0,
+        targetPaceRange: '5:55–6:25 min/km',
+        targetHrHint: 'Locker im Gespraechstest (RPE 3–4/10).',
+        reasoning: ['Gute Erholung vor Planstart.'],
+        dataLimitationsNote: 'HRV und Recovery Score liegen nicht vor.',
+      },
+      weeklyPlan: {
+        title: 'Woche 1 – Grundlagenphase',
+        summary: `Woche 1 startet sicher mit ${blueprint.weeks[0].targetWeeklyKm.toFixed(1).replace('.', ',')} km.`,
+        plannedWeeklyKm: blueprint.weeks[0].targetWeeklyKm,
+        plannedRunDays: blueprint.weeks[0].targetRunDays,
+        dataLimitationsNote: 'HRV und Recovery Score liegen nicht vor.',
+        days: w1Sessions.map((d, idx) => ({
+          dayOffset: idx,
+          date: d.sessionDate,
+          weekday: d.weekday,
+          title: d.title,
+          workoutType: d.workoutType,
+          workoutTypeLabel: d.workoutTypeLabel,
+          intensity: d.intensity,
+          targetDurationMin: d.targetDurationMin,
+          targetDistanceKm: d.targetDistanceKm,
+          targetPaceRange: d.targetPaceRange,
+          notes: d.notes ?? '',
+        })),
+      },
+    };
+
+    const { generated, validation } = await generateValidatedCoachPlanWithBoundedRetry({
+      ctx,
+      blueprint,
+      generateFn: async () => validateAndNormalizeCoachOutput(rawGemini, ctx, blueprint),
+    });
+
+    assert.equal(
+      validation.isValid,
+      true,
+      `avg=${avg4w} Validierung fehlgeschlagen: ${validation.errors.join(' | ')}`
+    );
+    assert.equal(generated.weeklyPlan.plannedWeeklyKm, blueprint.weeks[0].targetWeeklyKm);
+    assert.equal(validation.checks.noAbruptVolumeJumps, true);
+  }
+});
+
+test('Phase 4.3.21: Ausreichende 7-Tage-Daten (26,2 km bei avg 21,9) behalten Option-2-Transfer inkl. gemini.ts-Rebalancer bei', async () => {
+  const ctx: CoachInputContext = {
+    todayDateVienna: '2026-12-06',
+    upcoming7Days: [
+      { dayOffset: 0, date: '2026-12-06', weekday: 'So' },
+      { dayOffset: 1, date: '2026-12-07', weekday: 'Mo' },
+      { dayOffset: 2, date: '2026-12-08', weekday: 'Di' },
+      { dayOffset: 3, date: '2026-12-09', weekday: 'Mi' },
+      { dayOffset: 4, date: '2026-12-10', weekday: 'Do' },
+      { dayOffset: 5, date: '2026-12-11', weekday: 'Fr' },
+      { dayOffset: 6, date: '2026-12-12', weekday: 'Sa' },
+    ],
+    profile: {
+      hasCustomProfile: true,
+      goalType: 'marathon',
+      goalTargetDate: '2027-04-18',
+      goalTargetTimeSec: 13800,
+      runsPerWeek: 4,
+      experienceLevel: 'intermediate',
+      notes: null,
+    },
+    runningStats: {
+      runsLast7Days: 4,
+      runKmLast7Days: 26.2,
+      runsLast28Days: 14,
+      runKmLast28Days: 87.6,
+      avgWeeklyRunKm4Weeks: 21.9,
+      longestRunKmLast8Weeks: 13.1,
+      avgRunPaceSecPerKm: 330,
+      avgRunPaceFormatted: '5:30 min/km',
+      avgRunHrBpm: 156,
+      daysSinceLastRun: 1,
+      strengthSessionsLast7Days: 1,
+      strengthSessionsLast28Days: 4,
+      totalActivitiesAnalyzed: 18,
+      weeklyBreakdown: [],
+    },
+    recentActivities: [],
+    healthStats: {
+      trackedDaysLast14Days: 14,
+      latestDate: '2026-12-06',
+      latestRestingHrBpm: 48,
+      avgRestingHrBpm7d: 48,
+      latestSleepMinutes: 460,
+      avgSleepMinutes7d: 460,
+      latestSleepScore: 86,
+      latestStressAvg: 24,
+      avgStress7d: 26,
+      latestSpo2AvgPct: 98,
+      latestSteps: 10200,
+      latestVo2Max: 52,
+      latestTrainingLoad: 52,
+      latestFullRecoveryTimeRaw: null,
+      hasHrvData: false,
+      latestHrvRmssdMs: null,
+    },
+    unavailableMetrics: ['hrv_rmssd_ms', 'recovery_score'],
+  };
+
+  const blueprint = buildPeriodizationBlueprint({
+    todayVienna: ctx.todayDateVienna,
+    planScope: 'marathon_block',
+    profile: ctx.profile,
+    history: {
+      avgWeeklyRunKm4Weeks: ctx.runningStats.avgWeeklyRunKm4Weeks,
+      runKmLast7Days: ctx.runningStats.runKmLast7Days,
+      longestRunKmLast8Weeks: ctx.runningStats.longestRunKmLast8Weeks,
+      runsLast28Days: ctx.runningStats.runsLast28Days,
+      avgRunPaceSecPerKm: ctx.runningStats.avgRunPaceSecPerKm,
+    },
+    fitnessSignals: {
+      vo2Max: ctx.healthStats.latestVo2Max,
+      restingHrBpm: ctx.healthStats.avgRestingHrBpm7d,
+      avgSleepMinutes7d: ctx.healthStats.avgSleepMinutes7d,
+      avgStress7d: ctx.healthStats.avgStress7d,
+    },
+    requestedWeeks: 20,
+    skipInitialPartialWeek: true,
+    eventName: 'Vienna City Marathon 2027',
+  });
+
+  assert.equal(blueprint.totalWeeks, 19);
+  assert.equal(blueprint.skippedInitialWeek, true);
+  assert.equal(blueprint.startDate, '2026-12-07');
+  assert.equal(blueprint.weeks[0].targetWeeklyKm, 26.2);
+  assert.equal(blueprint.peakWeeklyKm, 50.7);
+
+  const w1Sessions = buildDeterministicPreviewWeekSessions({
+    week: blueprint.weeks[0],
+    profile: ctx.profile,
+    avgRunPaceSecPerKm: ctx.runningStats.avgRunPaceSecPerKm,
+    targetRacePaceSecPerKm: blueprint.targetRacePaceSecPerKm,
+    raceDate: blueprint.raceDate,
+    eventName: blueprint.eventName,
+  });
+  const rawGemini = {
+    daily: {
+      title: 'Lockerer Uebergangslauf',
+      summary: 'Lockerer Lauf vor Start am Montag.',
+      workoutType: 'easy_run',
+      workoutTypeLabel: 'Grundlagenlauf',
+      intensity: 'low',
+      targetDurationMin: 30,
+      targetDistanceKm: 5.0,
+      targetPaceRange: '5:55–6:25 min/km',
+      targetHrHint: 'Locker im Gespraechstest (RPE 3–4/10).',
+      reasoning: ['Stabile Basis.'],
+      dataLimitationsNote: 'HRV und Recovery Score liegen nicht vor.',
+    },
+    weeklyPlan: {
+      title: 'Woche 1 – Grundlagenphase',
+      summary: 'Woche 1 startet mit 26,2 km auf 4 Laufeinheiten.',
+      plannedWeeklyKm: 26.2,
+      plannedRunDays: 4,
+      dataLimitationsNote: 'HRV und Recovery Score liegen nicht vor.',
+      days: w1Sessions.map((d, idx) => ({
+        dayOffset: idx,
+        date: d.sessionDate,
+        weekday: d.weekday,
+        title: d.title,
+        workoutType: d.workoutType,
+        workoutTypeLabel: d.workoutTypeLabel,
+        intensity: d.intensity,
+        targetDurationMin: d.targetDurationMin,
+        targetDistanceKm: d.targetDistanceKm,
+        targetPaceRange: d.targetPaceRange,
+        notes: d.notes ?? '',
+      })),
+    },
+  };
+
+  const { generated, validation } = await generateValidatedCoachPlanWithBoundedRetry({
+    ctx,
+    blueprint,
+    generateFn: async () => validateAndNormalizeCoachOutput(rawGemini, ctx, blueprint),
+  });
+
+  // gemini.ts darf die durch Option 2 freigegebene W01 (26,2 km) NICHT mehr auf 24,9 km kappen!
+  assert.equal(generated.weeklyPlan.plannedWeeklyKm, 26.2);
+  assert.equal(validation.isValid, true, `Validierung fehlgeschlagen: ${validation.errors.join(' | ')}`);
+});
+
+test('Phase 4.3.21: Fehlende oder unvollstaendige 7-Tage-Daten (0 / NaN) schalten keine Option-2-Ausnahme frei', () => {
+  for (const invalidLast7 of [0, Number.NaN, -5]) {
+    const cap = evaluateWeek1HistoryEntryCap(
+      { avgWeeklyRunKm4Weeks: 21.9, runKmLast7Days: invalidLast7, runsLast28Days: 12 },
+      true
+    );
+    assert.equal(cap.applies, true);
+    assert.equal(cap.hasVerifiedRecent7dSupport, false);
+    assert.equal(cap.effectiveValidatorMaxKm, cap.standardValidatorMaxKm);
+    assert.equal(cap.effectiveRebalancerCapKm, cap.standardRebalancerCapKm);
   }
 });
 

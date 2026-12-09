@@ -11,6 +11,7 @@ import {
   type CandidateSessionChange,
   type GoalType,
   type MarathonGoalReadinessAssessment,
+  type MarathonTrainingModeDecision,
   type PlanSessionSnapshot,
   type WeekdayDe,
   type WeekPhase,
@@ -18,6 +19,7 @@ import {
   type WorkoutIntensity,
   type WorkoutType,
 } from '../_shared/coach-rules.ts';
+import type { CoachRecoveryContext } from '../_shared/recovery-context.ts';
 import type { CoachInputContext } from '../running-coach-generate/context.ts';
 import { GEMINI_MODEL } from '../running-coach-generate/gemini.ts';
 
@@ -305,6 +307,8 @@ export interface GenerateAdaptationInput {
   weekSessions: PlanSessionSnapshot[];
   editableSessions: PlanSessionSnapshot[];
   fatigue: AmazfitFatigueAnalysis;
+  recovery?: CoachRecoveryContext | null;
+  trainingMode?: MarathonTrainingModeDecision | null;
 }
 
 export interface GeneratedAdaptationDraft {
@@ -322,11 +326,13 @@ export async function generateAdaptationProposalWithGemini(
     '1. Schlage Aenderungen AUSSCHLIESSLICH fuer sessionIds aus editableSessions vor. Veraendere NIEMALS vergangene, abgeschlossene oder gesperrte Tage.',
     '2. Hole ausgefallene Kilometer NIEMALS auf Folgetagen nach. Erhoehe bei recovery_signal oder missed_session niemals den verbleibenden Gesamtumfang.',
     '3. Plane NIEMALS zwei harte Einheiten (high / tempo / intervals) hintereinander und keinen long_run direkt neben intervals/tempo.',
-    '4. Erhalte Ruhetage. Regeneration hat bei Ermuedungssignalen, Schmerzen oder deutlichen Beschwerden strikten Vorrang vor einem starren Plan oder Trainingsziel – gute Wearable-Werte duerfen subjektive Beschwerden niemals ueberstimmen.',
-    '5. Erfinde NIEMALS HRV-Werte oder Recovery Scores. Nutze nur echte uebergebene Strava- und Amazfit-Werte.',
+    '4. Erhalte Ruhetage. Regeneration hat bei Ermuedungssignalen, Schmerzen oder deutlichen Beschwerden strikten Vorrang vor einem starren Plan oder Trainingsziel – gute Wearable-Werte duerfen subjektive Beschwerden niemals ueberstimmen. Ein hoher Recovery Score darf NIEMALS einen Ruhetag streichen oder eine geplante Einheit verschaerfen.',
+    '5. RECOVERY, HRV & SICHERHEITSREGELN (PFLICHT): Das Objekt "recovery" (neue Recovery-Engine: Score, Zone, Confidence, Abdeckung, 7T-Trend, HRV + Baseline-Status, Schlafdauer & Schlafscore, Ruhepuls-Baseline, Load, aktueller Check-in, Sicherheits-Overrides) ist die ALLEINIGE massgebliche Grundlage fuer Recovery-Entscheidungen. `amazfitFatigueAnalysis` dient nur als ergaenzende Rohdaten-Info und darf `recovery` niemals ueberstimmen. Erfinde NIEMALS HRV-Werte, Baselines oder Recovery Scores. Ist recovery.factors.hrv.baselineStatus === "building" (< 14 Tage), stelle die HRV-Baseline nicht als aktiv dar. Ist recovery.confidence === "insufficient", gib keine erfundene Recovery-Empfehlung ab. Halte zwingend ein: Schmerzen oder Krankheit im aktuellen Check-in -> REST; Muskelkater >= 2 oder Befinden <= 2 -> maximal LOW; Confidence "limited" -> maximal MODERATE. Stelle NIEMALS medizinische Diagnosen.',
     '6. Verwende eine Marathon-Zielzeit NUR, wenn profile.goalTargetTimeSec im Eingabe-JSON gesetzt ist (keine pauschale Sub-4h-Annahme).',
     '7. Bei workoutType rest, strength oder cross_training: targetDistanceKm = 0 und targetPaceRange = "Kein Tempo-Ziel". Jede echte Laufeinheit in normalen Wochen muss sinnvolle Mindestdistanzen einhalten (easy_run/recovery_run >= 4,0 km, tempo/intervals >= 4,5 km, long_run >= 6,5 km; kurze Shakeouts >= 2,5 km nur in Wettkampfwoche) und mathematisch konsistente Dauer haben. Interpretiere die durchschnittliche Strava-Trainingspace NIEMALS als Schwellenpace; steuere Intensitaet zusaetzlich ueber Gespraechstest und RPE.',
     '8. Begruende sowohl overallReasoning als auch jede einzelne Aenderung (changeSummary & reason) klar und verstaendlich auf Deutsch.',
+    '9. DYNAMISCHER TRAININGSMODUS (Phase 4.3.17): Ist trainingMode.mode === "conservative", reduziere oder entferne geplante Tempo- und Marathonpace-Einheiten zugunsten lockerer Regeneration. Bei trainingMode.mode === "performance" niemals automatisch zusaetzliche Belastung hinzufuegen.',
+    '10. ANPASSUNGSHORIZONT (PFLICHT): Veraendere bei einem moderaten Recovery-Signal (ohne Schmerzen, Krankheit, Rote Zone oder >= 3 Tage Abwaertstrend) maximal die naechsten 24-48 Stunden (1-2 Einheiten). Lasse weiter entfernte Trainingstage (z. B. Long Run in 4-6 Tagen) unberuehrt, bis sich ein klarer mehrtaegiger Trend zeigt.',
   ].join('\n');
 
   const userPrompt = JSON.stringify({
@@ -336,6 +342,8 @@ export async function generateAdaptationProposalWithGemini(
     profile: input.ctx.profile,
     runningStats: input.ctx.runningStats,
     healthStats: input.ctx.healthStats,
+    recovery: input.recovery ?? input.ctx.recovery ?? null,
+    trainingMode: input.trainingMode ?? null,
     unavailableMetrics: input.ctx.unavailableMetrics,
     amazfitFatigueAnalysis: {
       signals: input.fatigue.signals,
@@ -495,6 +503,10 @@ export interface GenerateWeekDetailInput {
   adaptedTargets?: AdaptedNewWeekTargets;
   /** Optionale A-/B-/C-Zielbewertung fuer Marathontempo-Steuerung (Phase 10.2). */
   goalAssessment?: MarathonGoalReadinessAssessment | null;
+  /** Serverseitiger Recovery-Kontext (Phase 4.2.2). */
+  recovery?: CoachRecoveryContext | null;
+  /** Dynamischer Trainingsmodus (Phase 4.3.17). */
+  trainingMode?: MarathonTrainingModeDecision | null;
 }
 
 export async function generateWeekDetailWithGemini(
@@ -521,6 +533,8 @@ export async function generateWeekDetailWithGemini(
     profile: input.ctx.profile,
     runningStats: input.ctx.runningStats,
     healthStats: input.ctx.healthStats,
+    recovery: input.recovery ?? input.ctx.recovery ?? null,
+    trainingMode: input.trainingMode ?? null,
     unavailableMetrics: input.ctx.unavailableMetrics,
   });
 

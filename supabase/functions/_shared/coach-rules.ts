@@ -169,6 +169,8 @@ export interface EvaluationGateInput {
   lastEvaluatedHealthDate: string | null;
   currentStravaLastSyncAt: string | null;
   currentLatestHealthDate: string | null;
+  /** Juengster Zeitstempel aus Amazfit-Snapshot, HRV-Eintrag oder Recovery Check-in (Same-Day-Sync). */
+  latestRecoveryInputUpdatedAt?: string | null;
   hasActiveWeekDetailGenerated: boolean;
   hasUncertainPastSessions: boolean;
   force?: boolean;
@@ -182,6 +184,7 @@ export interface EvaluationGateResult {
     | 'never_evaluated'
     | 'new_strava_sync'
     | 'new_health_data'
+    | 'new_recovery_input'
     | 'day_rollover'
     | 'missing_week_details'
     | 'cooldown_active'
@@ -219,6 +222,14 @@ export function evaluateRunGate(input: EvaluationGateInput): EvaluationGateResul
     Boolean(input.currentLatestHealthDate) &&
     input.currentLatestHealthDate !== input.lastEvaluatedHealthDate;
 
+  const latestRecoveryMs = input.latestRecoveryInputUpdatedAt
+    ? Date.parse(input.latestRecoveryInputUpdatedAt)
+    : NaN;
+  const hasNewerRecoveryInput =
+    Number.isFinite(latestRecoveryMs) &&
+    Number.isFinite(lastEvalMs) &&
+    latestRecoveryMs > lastEvalMs;
+
   const isDayRollover = lastEvalDateVienna !== null && lastEvalDateVienna !== input.todayVienna;
 
   if (!input.hasActiveWeekDetailGenerated) {
@@ -231,6 +242,10 @@ export function evaluateRunGate(input: EvaluationGateInput): EvaluationGateResul
 
   if (hasNewHealthData) {
     return { shouldEvaluate: true, reason: 'new_health_data' };
+  }
+
+  if (hasNewerRecoveryInput) {
+    return { shouldEvaluate: true, reason: 'new_recovery_input' };
   }
 
   if (isDayRollover) {
@@ -327,6 +342,8 @@ export interface PlannedWeekBlueprint {
   focusSummary: string;
   /** Ob Tempo- oder Intervalleinheiten in dieser Woche sportmedizinisch zulaessig sind (fruehe Basis / geringe Basis -> false). */
   allowQualityWorkouts?: boolean;
+  /** Phase 4.3.19: Explizite Markierung fuer integrierte Marathonpace-Einheiten (relativ zur Peak-Woche, unabhaengig von 19 vs. 20 Wochen). */
+  includeMarathonPace?: boolean;
   /** Optionaler geplanter Leistungsdiagnostik-Checkpoint in dieser Woche (ohne erfundene Zielzeiten!). */
   diagnosticTest?: '10k_test' | 'half_marathon_test';
   /** Markiert eine Regenerationswoche unmittelbar nach einem Halbmarathon-Test (adaptiver Long Run!). */
@@ -341,6 +358,27 @@ export interface TransitionPeriodBlueprint {
   endDate: string;
   dayCount: number;
   summaryDe: string;
+}
+
+export type MarathonTrainingMode = 'performance' | 'conservative';
+
+export interface MarathonTrainingModeInput {
+  profile: PeriodizationProfileInput;
+  history: TrainingHistoryInput;
+  fitnessSignals?: AerobicReadinessInput;
+  recovery?: CoachRecoveryContext | null;
+  /** Optionaler Anteil verpasster geplanter Einheiten (0..1) aus den Vorwochen. */
+  recentMissedSessionRatio?: number | null;
+}
+
+export interface MarathonTrainingModeDecision {
+  mode: MarathonTrainingMode;
+  reasons: string[];
+  advisories: string[];
+  safetyOverrideActive: boolean;
+  multiDayFatigueDetected: boolean;
+  singleDayOutlierOnly: boolean;
+  reentryCriteriaDe: string;
 }
 
 export interface PeriodizationPlanBlueprint {
@@ -358,6 +396,10 @@ export interface PeriodizationPlanBlueprint {
   eventName: string | null;
   /** Optionale Uebergangs-/Vorbereitungszeit zwischen heute und Trainingsbeginn von Woche 1. */
   transitionPeriod: TransitionPeriodBlueprint | null;
+  /** Phase 4.3.17: Transparente Entscheidung zwischen leistungsorientiertem und konservativem Modus. */
+  trainingMode?: MarathonTrainingModeDecision;
+  /** Phase 4.3.19: True, wenn die urspruengliche Woche 1 eines 20-Wochen-Blocks ausdruecklich uebersprungen wurde (19-Wochen-Transfer). */
+  skippedInitialWeek?: boolean;
   warnings: string[];
   weeks: PlannedWeekBlueprint[];
 }
@@ -369,10 +411,16 @@ export interface BuildPeriodizationInput {
   history: TrainingHistoryInput;
   /** Optionale reale Amazfit-/Trainings-Signale (niemals HRV/Recovery erfinden). */
   fitnessSignals?: AerobicReadinessInput;
+  /** Optionaler serverseitiger Recovery-Kontext fuer dynamische Moduswahl (Phase 4.3.17). */
+  recovery?: CoachRecoveryContext | null;
+  /** Optionaler Anteil verpasster Einheiten aus Vorwochen (0..1). */
+  recentMissedSessionRatio?: number | null;
   /** Optionale Wunschlaenge (8-20 Wochen). Bei festem goalTargetDate wird rueckwaerts vom Wettkampftag geplant. */
   requestedWeeks?: number;
   /** Optionaler geplanter Trainingsbeginn (>= todayVienna, z. B. Montag 2026-11-30). */
   requestedStartDate?: string | null;
+  /** Phase 4.3.19: Ausdrueckliche Nutzerentscheidung, die alte Woche 1 des 20-Wochen-Referenzblocks zu ueberspringen (alte W02 -> neue W01). */
+  skipInitialPartialWeek?: boolean;
   /** Optionaler Event-Name (z. B. "Vienna City Marathon 2027"). */
   eventName?: string | null;
 }
@@ -482,10 +530,334 @@ function formatIsoDeShort(dateIso: string): string {
  * - Wettkampfwoche dokumentiert Vorbereitungslaeufe und Wettkampfdistanz (z. B. 42,2 km Marathon)
  *   vollstaendig eindeutig.
  */
+/**
+ * Phase 4.3.17: Deterministische Wahl zwischen leistungsorientiertem (`performance`) und
+ * konservativem (`conservative`) Marathon-Modus.
+ *
+ * - Niemals allein aufgrund eines einzelnen schlechten Messwerts oder fehlender HRV-Daten in
+ *   `conservative` wechseln.
+ * - Schmerzen, Krankheit und aktive Check-in-Overrides haben sofort Vorrang (`conservative`).
+ * - Mehrtägige Ermüdungssignale (7T-Schlaf < 6,5 h, 7T-Stress >= 55, mehrtägiger Recovery-Abwärtstrend
+ *   mit niedrigem Score oder anhaltend hohe Ausfallquote) schalten auf `conservative`.
+ */
+export function selectMarathonTrainingMode(
+  input: MarathonTrainingModeInput
+): MarathonTrainingModeDecision {
+  const { profile, history, fitnessSignals, recovery = null, recentMissedSessionRatio = null } = input;
+  const runsPerWeek = Math.max(1, Math.min(7, Math.round(profile.runsPerWeek)));
+  const avgKm = Math.max(0, Number(history.avgWeeklyRunKm4Weeks) || 0);
+  const runsLast28Days = Math.max(0, Number(history.runsLast28Days) || 0);
+
+  const hasExplicitTargetTime =
+    typeof profile.goalTargetTimeSec === 'number' &&
+    Number.isFinite(profile.goalTargetTimeSec) &&
+    profile.goalTargetTimeSec > 0;
+
+  const hasStrongPace =
+    typeof history.avgRunPaceSecPerKm === 'number' &&
+    history.avgRunPaceSecPerKm > 0 &&
+    history.avgRunPaceSecPerKm <= 345;
+  const hasStrongVo2Max =
+    typeof fitnessSignals?.vo2Max === 'number' &&
+    Number.isFinite(fitnessSignals.vo2Max) &&
+    fitnessSignals.vo2Max >= 50;
+  const hasStrongRhr =
+    typeof fitnessSignals?.restingHrBpm === 'number' &&
+    Number.isFinite(fitnessSignals.restingHrBpm) &&
+    fitnessSignals.restingHrBpm > 30 &&
+    fitnessSignals.restingHrBpm <= 52;
+  const hasStrongAerobicBase =
+    (hasStrongPace ? 1 : 0) + (hasStrongVo2Max ? 1 : 0) + (hasStrongRhr ? 1 : 0) >= 2;
+
+  const hasComplaintInNotes =
+    typeof fitnessSignals?.profileNotes === 'string' &&
+    /(schmerz|verletz|beschwerd|knie|achilles|sehne|schienbein|ueberlast|überlast|schonen|entzuend|entzünd|zerrung)/i.test(
+      fitnessSignals.profileNotes
+    );
+  const hasRecoverySafetyOverride = Boolean(recovery?.safetyOverride.active);
+  const safetyOverrideActive = hasComplaintInNotes || hasRecoverySafetyOverride;
+
+  const hasPoorSleep7d =
+    typeof fitnessSignals?.avgSleepMinutes7d === 'number' &&
+    Number.isFinite(fitnessSignals.avgSleepMinutes7d) &&
+    fitnessSignals.avgSleepMinutes7d > 0 &&
+    fitnessSignals.avgSleepMinutes7d < 390;
+  const hasHighStress7d =
+    typeof fitnessSignals?.avgStress7d === 'number' &&
+    Number.isFinite(fitnessSignals.avgStress7d) &&
+    fitnessSignals.avgStress7d >= 55;
+  const hasMultiDayRecoveryDecline = Boolean(
+    recovery &&
+      recovery.trend7d.direction === 'declining' &&
+      typeof recovery.score === 'number' &&
+      recovery.score < 55
+  );
+  const hasHighMissedRatio =
+    typeof recentMissedSessionRatio === 'number' &&
+    Number.isFinite(recentMissedSessionRatio) &&
+    recentMissedSessionRatio >= 0.35;
+  const multiDayFatigueDetected =
+    hasPoorSleep7d || hasHighStress7d || hasMultiDayRecoveryDecline || hasHighMissedRatio;
+
+  // Einzelner Ausreisser (z. B. einmaliger RHR-Anstieg oder ein einzelner niedriger Tag ohne Abwaertstrend)
+  // loest bewusst KEINEN pauschalen Moduswechsel aus, sondern nur einen transparenten Hinweis!
+  const hasSingleDayRhrSpike =
+    typeof fitnessSignals?.latestRestingHrBpm === 'number' &&
+    typeof fitnessSignals?.avgRestingHrBpm7d === 'number' &&
+    fitnessSignals.latestRestingHrBpm - fitnessSignals.avgRestingHrBpm7d >= 5;
+  const hasSingleDayLowRecoveryOnly = Boolean(
+    recovery &&
+      !recovery.safetyOverride.active &&
+      recovery.trend7d.direction !== 'declining' &&
+      typeof recovery.score === 'number' &&
+      recovery.score < 55
+  );
+  const singleDayOutlierOnly =
+    !safetyOverrideActive &&
+    !multiDayFatigueDetected &&
+    (hasSingleDayRhrSpike || hasSingleDayLowRecoveryOnly);
+
+  const reasons: string[] = [];
+  const advisories: string[] = [];
+
+  if (hasComplaintInNotes) reasons.push('Beschwerde-/Schonungshinweis im Laufprofil');
+  if (hasRecoverySafetyOverride) {
+    reasons.push(
+      recovery?.safetyOverride.reason ??
+        'aktiver Sicherheits-Override (Schmerz, Krankheit oder subjektive Erschoepfung)'
+    );
+  }
+  if (hasPoorSleep7d) reasons.push('niedriger 7-Tage-Schlafschnitt (< 6,5 Std.)');
+  if (hasHighStress7d) reasons.push('erhoehter 7-Tage-Stresswert in den Amazfit-Daten');
+  if (hasMultiDayRecoveryDecline) {
+    reasons.push(`mehrtaegiger Recovery-Abwaertstrend (aktuell ${recovery?.score}/100)`);
+  }
+  if (hasHighMissedRatio) {
+    reasons.push('anhaltend erhoehte Ausfallquote in den Vorwochen');
+  }
+
+  if (singleDayOutlierOnly) {
+    if (hasSingleDayRhrSpike) {
+      advisories.push(
+        'Einzelner erhoehter Ruhepuls-Tag erkannt: Kein pauschaler Block-Abbruch, Belastung heute nach Koerpergefuehl beobachten.'
+      );
+    }
+    if (hasSingleDayLowRecoveryOnly) {
+      advisories.push(
+        'Einzelner niedriger Recovery-Wert bei stabilem 7-Tage-Trend: Grundstruktur bleibt erhalten, Tagesintensitaet moderat beobachten.'
+      );
+    }
+  }
+
+  const meetsPerformanceBase =
+    profile.goalType === 'marathon' &&
+    hasExplicitTargetTime &&
+    runsPerWeek >= 4 &&
+    avgKm >= 18.0 &&
+    runsLast28Days >= 6 &&
+    (hasStrongAerobicBase || avgKm >= 22.0);
+
+  const mode: MarathonTrainingMode =
+    !safetyOverrideActive && !multiDayFatigueDetected && meetsPerformanceBase
+      ? 'performance'
+      : 'conservative';
+
+  if (mode === 'conservative' && reasons.length === 0) {
+    if (profile.goalType !== 'marathon' || !hasExplicitTargetTime) {
+      reasons.push('kein explizites leistungsorientiertes Marathon-A-Ziel hinterlegt');
+    } else if (avgKm < 18.0 || runsLast28Days < 6) {
+      reasons.push(
+        `Ausgangsbasis (${formatKmDeNum(avgKm)} km/Wo., ${runsLast28Days} Laeufe/28d) noch im Grundlagenaufbau`
+      );
+    } else if (runsPerWeek < 4) {
+      reasons.push('weniger als 4 geplante Lauftage pro Woche');
+    } else {
+      reasons.push('aerobe Basis fuer leistungsorientierten Aufbau noch im Aufbau');
+    }
+  } else if (mode === 'performance') {
+    reasons.push(
+      `Solide Marathonbasis (${formatKmDeNum(avgKm)} km/Wo., ${runsPerWeek} Laeufe/Wo.), explizites A-Ziel und stabile mehrtaegige Erholung`
+    );
+  }
+
+  return {
+    mode,
+    reasons,
+    advisories,
+    safetyOverrideActive,
+    multiDayFatigueDetected,
+    singleDayOutlierOnly,
+    reentryCriteriaDe:
+      'Rueckkehr in den leistungsorientierten Modus erfolgt automatisch bei der naechsten Bewertung, sobald keine Schmerzen/Krankheit mehr bestehen, der 7-Tage-Schlaf-/Stressschnitt unauffaellig ist und der mehrtaegige Recovery-Trend wieder stabil oder steigend verlaeuft.',
+  };
+}
+
+export interface Week1HistoryEntryCapResult {
+  applies: boolean;
+  standardValidatorMaxKm: number | null;
+  standardRebalancerCapKm: number | null;
+  hasVerifiedRecent7dSupport: boolean;
+  effectiveValidatorMaxKm: number | null;
+  effectiveRebalancerCapKm: number | null;
+}
+
+/**
+ * Phase 4.3.21: Zentrale, deterministische Berechnung der sicheren Woche-1-Einstiegsobergrenze
+ * (Single Source of Truth fuer Blueprint, Woche-1-Rebalancer in gemini.ts und Validator).
+ *
+ * - Standardgrenze: Validator <= min(avg * 1,20 + 0,3, avg + 3,2), Rebalancer <= min(avg * 1,18, avg + 3,0).
+ * - Option-2-Ausnahme ausschliesslich bei explizitem 19-Wochen-Transfer (`skippedInitialWeek === true`)
+ *   UND real belegten letzten 7 Tagen (`avg >= 15`, `runKmLast7Days > 0`, `runKmLast7Days >= avg`):
+ *   erlaubt bis min(runKmLast7Days, avg * 1,22) – niemals darueber.
+ */
+export function evaluateWeek1HistoryEntryCap(
+  history: Pick<TrainingHistoryInput, 'avgWeeklyRunKm4Weeks' | 'runKmLast7Days' | 'runsLast28Days'>,
+  skippedInitialWeek = false
+): Week1HistoryEntryCapResult {
+  const avg = Number(history.avgWeeklyRunKm4Weeks);
+  const runs28 = Number(history.runsLast28Days);
+  const applies = Number.isFinite(runs28) && runs28 >= 4 && Number.isFinite(avg) && avg >= 10;
+
+  if (!applies) {
+    return {
+      applies: false,
+      standardValidatorMaxKm: null,
+      standardRebalancerCapKm: null,
+      hasVerifiedRecent7dSupport: false,
+      effectiveValidatorMaxKm: null,
+      effectiveRebalancerCapKm: null,
+    };
+  }
+
+  const standardValidatorMaxKm = round1(Math.min(avg * 1.20 + 0.3, avg + 3.2));
+  const standardRebalancerCapKm = round1(Math.min(avg * 1.18, avg + 3.0));
+  const last7 = Number(history.runKmLast7Days);
+  const hasVerifiedRecent7dSupport =
+    skippedInitialWeek === true &&
+    avg >= 15 &&
+    typeof history.runKmLast7Days === 'number' &&
+    Number.isFinite(last7) &&
+    last7 > 0 &&
+    last7 >= avg;
+
+  const option2CapKm = hasVerifiedRecent7dSupport ? Math.min(last7, avg * 1.22) : null;
+  const effectiveValidatorMaxKm =
+    option2CapKm !== null
+      ? round1(Math.max(standardValidatorMaxKm, option2CapKm))
+      : standardValidatorMaxKm;
+  const effectiveRebalancerCapKm =
+    option2CapKm !== null
+      ? round1(Math.max(standardRebalancerCapKm, option2CapKm))
+      : standardRebalancerCapKm;
+
+  return {
+    applies: true,
+    standardValidatorMaxKm,
+    standardRebalancerCapKm,
+    hasVerifiedRecent7dSupport,
+    effectiveValidatorMaxKm,
+    effectiveRebalancerCapKm,
+  };
+}
+
 export function buildPeriodizationBlueprint(
   input: BuildPeriodizationInput
 ): PeriodizationPlanBlueprint {
   const { todayVienna, planScope, profile, history, fitnessSignals } = input;
+
+  // Phase 4.3.19: Ausdrueckliche Nutzerentscheidung, die urspruengliche Woche 1 eines
+  // 20-Wochen-Referenzblocks zu ueberspringen (alte W02 -> neue W01, exakt 19 volle Wochen
+  // bis zum Wettkampftag). Funktioniert identisch am 05.12., 06.12. UND 07.12.2026!
+  if (
+    input.skipInitialPartialWeek === true &&
+    planScope === 'marathon_block' &&
+    profile.goalTargetDate
+  ) {
+    const refWeeksCount =
+      typeof input.requestedWeeks === 'number' && Number.isFinite(input.requestedWeeks)
+        ? Math.max(12, Math.min(20, Math.round(input.requestedWeeks)))
+        : 20;
+    const shiftedStartDate = addDaysIso(profile.goalTargetDate, -((refWeeksCount - 1) * 7 - 1));
+    if (diffDaysIso(shiftedStartDate, todayVienna) >= 0) {
+      const refTodayVienna = addDaysIso(shiftedStartDate, -1);
+      const refBp = buildPeriodizationBlueprint({
+        ...input,
+        todayVienna: refTodayVienna,
+        requestedWeeks: refWeeksCount,
+        requestedStartDate: null,
+        skipInitialPartialWeek: false,
+      });
+
+      if (refBp.weeks.length >= 2) {
+        const shiftedWeeksRaw = refBp.weeks.slice(1);
+        const entryCap = evaluateWeek1HistoryEntryCap(history, true);
+        const shiftedWeek1Km = shiftedWeeksRaw[0].targetWeeklyKm;
+
+        // Phase 4.3.21: Wenn die uebernommene alte W02 die sichere Einstiegsgrenze ueberschreitet
+        // (insbesondere wenn die letzten 7 Tage die Option-2-Ausnahme nicht belegen), darf kein
+        // ueberhoehter Woche-1-Blueprint erzeugt werden (der sonst spaeter isoliert gekappt wuerde
+        // und einen W01->W02-Umfangssprung ausloest). Stattdessen wird ein konsistenter, sicherer
+        // 19-Wochen-Block ab demselben Startdatum bis zum Wettkampftag aufgebaut.
+        if (
+          entryCap.applies &&
+          entryCap.effectiveRebalancerCapKm !== null &&
+          shiftedWeek1Km > entryCap.effectiveRebalancerCapKm
+        ) {
+          const safeFallbackBp = buildPeriodizationBlueprint({
+            ...input,
+            requestedWeeks: refWeeksCount - 1,
+            requestedStartDate: shiftedStartDate,
+            skipInitialPartialWeek: false,
+          });
+          const fallbackWarning =
+            `Konservativer 19-Wochen-Start ab ${formatIsoDeDate(shiftedStartDate)}: Die letzten 7 Tage (${formatKmDeNum(Math.max(0, Number(history.runKmLast7Days) || 0))} km) belegen die uebernommene Woche-2-Belastung (${formatKmDeNum(shiftedWeek1Km)} km) noch nicht vollstaendig (4-Wochen-Schnitt ${formatKmDeNum(history.avgWeeklyRunKm4Weeks)} km/Woche). Der Block startet daher konsistent bei ${formatKmDeNum(safeFallbackBp.startingWeeklyKm)} km/Woche ohne Umfangssprung.`;
+          return {
+            ...safeFallbackBp,
+            warnings: [...safeFallbackBp.warnings, fallbackWarning],
+          };
+        }
+
+        const newPeakWeekNum =
+          shiftedWeeksRaw.findIndex((w) => w.weekType === 'peak') + 1;
+        const shiftedWeeks: PlannedWeekBlueprint[] = shiftedWeeksRaw.map((w, idx) => {
+          const newWeekNum = idx + 1;
+          const updatedSummary =
+            newPeakWeekNum > 0
+              ? w.focusSummary.replace(/vs\.\s*W\d+\/Spitze/g, `vs. W${newPeakWeekNum}/Spitze`)
+              : w.focusSummary;
+          return {
+            ...w,
+            weekNumber: newWeekNum,
+            focusSummary: updatedSummary,
+          };
+        });
+
+        const firstStart = shiftedWeeks[0].startDate;
+        let shiftedTransition: TransitionPeriodBlueprint | null = null;
+        if (diffDaysIso(firstStart, todayVienna) > 0) {
+          const transitionEnd = addDaysIso(firstStart, -1);
+          const transitionDays = diffDaysIso(transitionEnd, todayVienna) + 1;
+          shiftedTransition = {
+            startDate: todayVienna,
+            endDate: transitionEnd,
+            dayCount: transitionDays,
+            summaryDe: `Uebergangs- und Vorbereitungszeit (${formatIsoDeShort(todayVienna)}–${formatIsoDeDate(transitionEnd)}, ${transitionDays} ${transitionDays === 1 ? 'Tag' : 'Tage'}) vor Trainingsbeginn am ${getWeekdayDe(firstStart)}, ${formatIsoDeDate(firstStart)}.`,
+          };
+        }
+
+        return {
+          ...refBp,
+          startDate: firstStart,
+          endDate: shiftedWeeks[shiftedWeeks.length - 1].endDate,
+          totalWeeks: shiftedWeeks.length,
+          startingWeeklyKm: shiftedWeeks[0].targetWeeklyKm,
+          transitionPeriod: shiftedTransition,
+          skippedInitialWeek: true,
+          weeks: shiftedWeeks,
+        };
+      }
+    }
+  }
   const warnings: string[] = [];
   const runsPerWeek = Math.max(1, Math.min(7, Math.round(profile.runsPerWeek)));
 
@@ -555,37 +927,32 @@ export function buildPeriodizationBlueprint(
     );
   }
 
-  // Reale Ermuedungs- oder Beschwerdehinweise aus Amazfit & Profil erkennen (niemals HRV/Recovery erfinden!)
-  const hasPoorSleep7d =
-    typeof fitnessSignals?.avgSleepMinutes7d === 'number' &&
-    Number.isFinite(fitnessSignals.avgSleepMinutes7d) &&
-    fitnessSignals.avgSleepMinutes7d > 0 &&
-    fitnessSignals.avgSleepMinutes7d < 390; // < 6,5 Std. 7-Tage-Schnitt
-  const hasHighStress7d =
-    typeof fitnessSignals?.avgStress7d === 'number' &&
-    Number.isFinite(fitnessSignals.avgStress7d) &&
-    fitnessSignals.avgStress7d >= 55;
-  const hasElevatedRhrDelta =
-    typeof fitnessSignals?.latestRestingHrBpm === 'number' &&
-    typeof fitnessSignals?.avgRestingHrBpm7d === 'number' &&
-    fitnessSignals.latestRestingHrBpm - fitnessSignals.avgRestingHrBpm7d >= 5;
+  // Phase 4.3.17: Dynamische Moduswahl (performance vs. conservative) unter Beruecksichtigung
+  // mehrtaegiger Recovery-Trends, Sicherheits-Overrides und realer Trainingshistorie.
+  // Einzelne schlechte Messwerte oder fehlende HRV-Daten schalten den Block NICHT pauschal ab!
+  const trainingModeDecision = selectMarathonTrainingMode({
+    profile,
+    history,
+    fitnessSignals,
+    recovery: input.recovery ?? null,
+    recentMissedSessionRatio: input.recentMissedSessionRatio ?? null,
+  });
+
   const hasComplaintInNotes =
     typeof fitnessSignals?.profileNotes === 'string' &&
     /(schmerz|verletz|beschwerd|knie|achilles|sehne|schienbein|ueberlast|überlast|schonen|entzuend|entzünd|zerrung)/i.test(
       fitnessSignals.profileNotes
     );
-
-  const conservativeReasons: string[] = [];
-  if (hasComplaintInNotes) conservativeReasons.push('Beschwerde-/Schonungshinweis im Laufprofil');
-  if (hasPoorSleep7d) conservativeReasons.push('niedriger 7-Tage-Schlafschnitt (< 6,5 Std.)');
-  if (hasHighStress7d) conservativeReasons.push('erhoehter 7-Tage-Stresswert in den Amazfit-Daten');
-  if (hasElevatedRhrDelta) conservativeReasons.push('erhoehter aktueller Ruhepuls gegenueber dem 7-Tage-Schnitt');
-  const needsConservativeProgression = conservativeReasons.length > 0;
+  const needsConservativeProgression =
+    trainingModeDecision.safetyOverrideActive || trainingModeDecision.multiDayFatigueDetected;
 
   if (needsConservativeProgression) {
     warnings.push(
-      `Konservativere Aufbauplanung aktiviert (${conservativeReasons.join(', ')}): Umfangssteigerungen und Spitzenumfang werden bewusst vorsichtiger angesetzt.`
+      `Konservativere Aufbauplanung aktiviert (${trainingModeDecision.reasons.join(', ')}): Umfangssteigerungen und Spitzenumfang werden bewusst vorsichtiger angesetzt.`
     );
+  }
+  for (const adv of trainingModeDecision.advisories) {
+    warnings.push(adv);
   }
 
   // Ausgangs-Lauftage & gestufter 3->4-Frequenzaufbau (Phase 10.9, sportwissenschaftliches Audit):
@@ -929,11 +1296,15 @@ export function buildPeriodizationBlueprint(
         : hasStrongAerobicBase && profile.goalType === 'marathon'
           ? 2.2
           : 2.0;
+  const isPerformanceMarathonGoal = trainingModeDecision.mode === 'performance';
+
   const longRunPctStepFactor = needsConservativeProgression
     ? 1.10
     : useGradualFrequencyRamp
       ? 1.105
-      : 1.13;
+      : isPerformanceMarathonGoal
+        ? 1.145
+        : 1.13;
 
   // Doppel-Referenz-Belastungssteuerung (Phase 10.6 & 10.9b – mathematisch exakt mit floor1):
   // 1) Regulaere Aufbauwoche: strikt < +10 % (ab 40 km <= +3,5 km), Long Run <= +10,5 % (bzw. +13 %) & <= +2,5 km.
@@ -967,30 +1338,46 @@ export function buildPeriodizationBlueprint(
   const postHmPrevBuildLrPct = needsConservativeProgression ? 1.0 : 0.85;
   const postHmPrevBuildLrStepKm = needsConservativeProgression ? 0.0 : 0.0;
 
+  // Regenerationswochen im 3:1- bzw. 2:1-Rhythmus planen; falls eine direkt vor der Spitzenwoche
+  // (peakWeekNum - 1) landen wuerde (z. B. W16 vor Peak W17), um 1 Woche vorziehen (W15),
+  // damit W16->W17 ein kontrollierter Abschluss-Peak ohne kuenstlichen Sprung wird!
+  // Phase 4.3.23: Im 19-Wochen-Marathonblock (Peak W16) liegen die Regenerationswochen bei
+  // W04, W08, W11 (direkt nach 10-km-Test W10) und W14 (flexible Regeneration vor W15 MP & W16 Peak),
+  // damit keine 4 Belastungswochen am Stueck entstehen.
+  const recoveryWeekNumbers = new Set<number>();
+  if (
+    profile.goalType === 'marathon' &&
+    totalWeeks === 19 &&
+    peakWeekNum === 16 &&
+    recoveryCycle === 4
+  ) {
+    recoveryWeekNumbers.add(4);
+    recoveryWeekNumbers.add(8);
+    recoveryWeekNumbers.add(11);
+    recoveryWeekNumbers.add(14);
+  } else {
+    for (let wn = recoveryCycle; wn < (peakWeekNum > 0 ? peakWeekNum : totalWeeks); wn += recoveryCycle) {
+      if (peakWeekNum > 0 && wn === peakWeekNum - 1 && wn - 1 > 1 && !recoveryWeekNumbers.has(wn - 1)) {
+        recoveryWeekNumbers.add(wn - 1);
+      } else if (wn !== peakWeekNum && wn !== raceWeekNum && (firstTaperWeekNum < 0 || wn < firstTaperWeekNum)) {
+        recoveryWeekNumbers.add(wn);
+      }
+    }
+  }
+
   // Geplante Leistungsdiagnostik-Checkpoints im Marathonblock (>= 16 Wochen, ohne akute Ermuedung/Beschwerden):
   // - W10: kontrollierter 10-km-Test (ersetzt Qualitaetseinheit, 3 Laeufe fuer volle Erholung rund um den Test)
-  // - W14: kontrollierter Halbmarathon-Test (21,1 km, ersetzt Long Run & Tempo, direkt vor W15 Regeneration!)
+  // - W14: kontrollierter Halbmarathon-Test (21,1 km, ersetzt Long Run & Tempo, nur wenn W15 echte Regeneration ist!)
   const test10kWeekNum =
     profile.goalType === 'marathon' && totalWeeks >= 16 && !needsConservativeProgression ? 10 : -1;
   const testHmWeekNum =
     profile.goalType === 'marathon' &&
     totalWeeks >= 18 &&
     !needsConservativeProgression &&
-    peakWeekNum >= 16
+    peakWeekNum >= 16 &&
+    recoveryWeekNumbers.has(15)
       ? 14
       : -1;
-
-  // Regenerationswochen im 3:1- bzw. 2:1-Rhythmus planen; falls eine direkt vor der Spitzenwoche
-  // (peakWeekNum - 1) landen wuerde (z. B. W16 vor Peak W17), um 1 Woche vorziehen (W15),
-  // damit W16->W17 ein kontrollierter Abschluss-Peak ohne kuenstlichen Sprung wird!
-  const recoveryWeekNumbers = new Set<number>();
-  for (let wn = recoveryCycle; wn < (peakWeekNum > 0 ? peakWeekNum : totalWeeks); wn += recoveryCycle) {
-    if (peakWeekNum > 0 && wn === peakWeekNum - 1 && wn - 1 > 1 && !recoveryWeekNumbers.has(wn - 1)) {
-      recoveryWeekNumbers.add(wn - 1);
-    } else if (wn !== peakWeekNum && wn !== raceWeekNum && (firstTaperWeekNum < 0 || wn < firstTaperWeekNum)) {
-      recoveryWeekNumbers.add(wn);
-    }
-  }
 
   let keptRunsInRecoveryForLoadSafety = false;
 
@@ -1021,9 +1408,12 @@ export function buildPeriodizationBlueprint(
       return floor1(Math.min(historyBoundCeilingKm, limitFromCalendar, limitFromPrevBuild));
     }
 
+    // Phase 4.3.8: Ist die Vorwoche eine verkuerzte Startwoche (dayCount < 7),
+    // darf ihr tagesanteiliger Umfang nicht die 7-Tage-Ausgangsbasis fuer Folgewochen abwuergen.
+    const hasFullPrevCalendarWeek = Boolean(prevCalendarWeek && prevCalendarWeek.dayCount === 7);
     const byPercent = prevBuildKm * weeklyBuildStepFactor;
     const byAbsoluteCap = prevBuildKm >= 40 ? prevBuildKm + maxStepKmAbove40 : Infinity;
-    const prevCalKm = prevCalendarWeek ? prevCalendarWeek.targetWeeklyKm : prevBuildKm;
+    const prevCalKm = hasFullPrevCalendarWeek ? prevCalendarWeek!.targetWeeklyKm : prevBuildKm;
     const byCalendarPercent = prevCalKm * weeklyBuildStepFactor;
     const byCalendarAbs = prevCalKm >= 40 ? prevCalKm + maxStepKmAbove40 : Infinity;
     return floor1(
@@ -1074,11 +1464,12 @@ export function buildPeriodizationBlueprint(
       );
     }
 
+    const hasFullPrevCalendarWeek = Boolean(prevCalendarWeek && prevCalendarWeek.dayCount === 7);
     const byPrevBuild = Math.min(prevBuildLrKm + longRunBuildStepKm, prevBuildLrKm * longRunPctStepFactor);
-    const byCalendar = prevCalendarWeek
+    const byCalendar = hasFullPrevCalendarWeek
       ? Math.min(
-          prevCalendarWeek.targetLongRunKm + longRunBuildStepKm,
-          prevCalendarWeek.targetLongRunKm * longRunPctStepFactor
+          prevCalendarWeek!.targetLongRunKm + longRunBuildStepKm,
+          prevCalendarWeek!.targetLongRunKm * longRunPctStepFactor
         )
       : byPrevBuild;
     return floor1(Math.min(maxPeakLongRunKm, shareLimit, feasibleLimit, byPrevBuild, byCalendar));
@@ -1183,60 +1574,113 @@ export function buildPeriodizationBlueprint(
           targetRunDays--;
         }
         const taper1FeasibleLr = getMaxFeasibleLongRunKm(targetWeeklyKm, targetRunDays, 'taper');
-        targetLongRunKm = floor1(
-          Math.max(
-            6.5,
-            Math.min(taperBaseLr * 0.71 * dayScale, targetWeeklyKm * 0.48, taper1FeasibleLr)
-          )
-        );
+        if (targetRunDays <= 1) {
+          targetLongRunKm = floor1(Math.max(0.5, targetWeeklyKm));
+        } else {
+          targetLongRunKm = floor1(
+            Math.min(
+              targetWeeklyKm,
+              Math.max(
+                6.5,
+                Math.min(taperBaseLr * 0.71 * dayScale, targetWeeklyKm * 0.48, taper1FeasibleLr)
+              )
+            )
+          );
+        }
         focusSummary =
           'Tapering (Phase 1, ca. −26 % Umfang ggü. Vorwoche): Umfang deutlich reduzieren, wenige kurze spritzige Reize halten, Beine erholen lassen.';
       } else {
-        // Taper Phase 2 (W19): bewusst auf 3 Laeufe reduzieren UND Einzellauf-Distanz gegenueber Taper 1
+        // Taper Phase 2 (W19): bewusst reduzieren UND Einzellauf-Distanz gegenueber Taper 1
         // weiter senken (kein versteckter Einzellauf-Anstieg in W19!).
+        // Phase 4.3.8: W19 darf niemals mehr Umfang oder mehr Lauftage als W18 haben;
+        // Mindestdistanzen duerfen die Entlastung nicht sprengen (Reduktion bis auf 1 Lauf moeglich).
         const refTaperBaseKm = taperBaseKm ?? peakWeeklyKm;
         const refTaperBaseLr = taperBaseLr ?? maxTrainingLongRunKm;
         if (runsPerWeek >= 4) {
           targetRunDays = Math.max(3, runsPerWeek - 1);
         }
+        if (prevCalendarWeek) {
+          targetRunDays = Math.min(targetRunDays, prevCalendarWeek.targetRunDays);
+        }
+        const maxT2KmVsPrev = prevCalendarWeek
+          ? floor1(Math.min(prevCalendarWeek.targetWeeklyKm * 0.85, prevCalendarWeek.targetWeeklyKm - 0.1))
+          : Infinity;
         const prevOtherRuns = prevCalendarWeek ? Math.max(1, prevCalendarWeek.targetRunDays - 1) : 3;
         const prevOtherAvg = prevCalendarWeek
-          ? (prevCalendarWeek.targetWeeklyKm - prevCalendarWeek.targetLongRunKm) / prevOtherRuns
+          ? Math.max(0, (prevCalendarWeek.targetWeeklyKm - prevCalendarWeek.targetLongRunKm) / prevOtherRuns)
           : 5.5;
-        const rawTaper2Lr = floor1(
-          Math.max(
-            6.5,
-            Math.min(
-              refTaperBaseLr * 0.50 * dayScale,
-              prevCalendarWeek ? prevCalendarWeek.targetLongRunKm * 0.70 : refTaperBaseLr * 0.50
-            )
+        const uncappedT2Lr = floor1(
+          Math.min(
+            refTaperBaseLr * 0.50 * dayScale,
+            prevCalendarWeek ? prevCalendarWeek.targetLongRunKm * 0.70 : refTaperBaseLr * 0.50
           )
         );
-        const maxOtherTotal = floor1(
-          Math.max(
-            getMinOtherRunsKm(targetRunDays, 'taper'),
-            Math.max(1, targetRunDays - 1) * prevOtherAvg * 0.90
-          )
-        );
-        const minFeasibleT2 = getMinRunDistanceKm('long_run', 'taper') + getMinOtherRunsKm(targetRunDays, 'taper');
-        const desiredT2Km = floor1(Math.min(refTaperBaseKm * 0.50 * dayScale, rawTaper2Lr + maxOtherTotal));
-        if (range.dayCount === 7 && desiredT2Km < minFeasibleT2 - 0.001) {
+        const rawTaper2Lr = targetRunDays <= 1 ? uncappedT2Lr : floor1(Math.max(6.5, uncappedT2Lr));
+        const maxOtherTotal =
+          targetRunDays <= 1
+            ? 0
+            : floor1(
+                Math.max(
+                  getMinOtherRunsKm(targetRunDays, 'taper'),
+                  Math.max(1, targetRunDays - 1) * prevOtherAvg * 0.90
+                )
+              );
+        let minFeasibleT2 =
+          targetRunDays <= 1
+            ? 0
+            : getMinRunDistanceKm('long_run', 'taper') + getMinOtherRunsKm(targetRunDays, 'taper');
+        const desiredT2Km =
+          targetRunDays <= 1
+            ? floor1(Math.min(refTaperBaseKm * 0.50 * dayScale, maxT2KmVsPrev))
+            : floor1(Math.min(refTaperBaseKm * 0.50 * dayScale, rawTaper2Lr + maxOtherTotal, maxT2KmVsPrev));
+
+        if (targetRunDays <= 1) {
+          const safeSingleT2 = floor1(Math.max(0.5, desiredT2Km));
+          targetWeeklyKm =
+            prevCalendarWeek && safeSingleT2 >= prevCalendarWeek.targetWeeklyKm
+              ? floor1(Math.max(0.1, prevCalendarWeek.targetWeeklyKm - 0.1))
+              : safeSingleT2;
+        } else if (range.dayCount === 7 && desiredT2Km < minFeasibleT2 - 0.001) {
           if (prevCalendarWeek && minFeasibleT2 < prevCalendarWeek.targetWeeklyKm * 0.85) {
             targetWeeklyKm = round1(minFeasibleT2);
           } else {
-            targetRunDays = Math.max(2, targetRunDays - 1);
-            targetWeeklyKm = Math.max(
-              round1(getMinRunDistanceKm('long_run', 'taper') + getMinOtherRunsKm(targetRunDays, 'taper')),
-              desiredT2Km
-            );
+            while (
+              targetRunDays > 1 &&
+              minFeasibleT2 >= (prevCalendarWeek ? prevCalendarWeek.targetWeeklyKm * 0.85 : Infinity) - 0.001
+            ) {
+              targetRunDays -= 1;
+              minFeasibleT2 =
+                targetRunDays <= 1
+                  ? 0
+                  : getMinRunDistanceKm('long_run', 'taper') + getMinOtherRunsKm(targetRunDays, 'taper');
+            }
+            if (targetRunDays <= 1) {
+              const singleT2Target = floor1(
+                Math.max(0.5, Math.min(refTaperBaseKm * 0.50 * dayScale, maxT2KmVsPrev))
+              );
+              targetWeeklyKm =
+                prevCalendarWeek && singleT2Target >= prevCalendarWeek.targetWeeklyKm
+                  ? floor1(Math.max(0.1, prevCalendarWeek.targetWeeklyKm - 0.1))
+                  : singleT2Target;
+            } else {
+              targetWeeklyKm = floor1(Math.min(maxT2KmVsPrev, Math.max(round1(minFeasibleT2), desiredT2Km)));
+            }
           }
         } else {
           targetWeeklyKm = desiredT2Km;
         }
+
         const taper2FeasibleLr = getMaxFeasibleLongRunKm(targetWeeklyKm, targetRunDays, 'taper');
-        targetLongRunKm = floor1(
-          Math.max(6.5, Math.min(rawTaper2Lr, taper2FeasibleLr, targetWeeklyKm * 0.50))
-        );
+        if (targetRunDays <= 1) {
+          targetLongRunKm = floor1(Math.max(0.1, targetWeeklyKm));
+        } else {
+          targetLongRunKm = floor1(
+            Math.min(
+              targetWeeklyKm,
+              Math.max(6.5, Math.min(rawTaper2Lr, taper2FeasibleLr, targetWeeklyKm * 0.50))
+            )
+          );
+        }
         const dropPctVsRef = Math.round((1 - targetWeeklyKm / Math.max(1, refTaperBaseKm)) * 100);
         focusSummary =
           `Tapering (Phase 2, bewusst auf ${targetRunDays} kuerzere Laeufe und −${dropPctVsRef} % Umfang vs. W17/Spitze reduziert): Energiespeicher fuellen, Einzellauf-Belastung weiter senken und Ermuedung vollstaendig abbauen.`;
@@ -1283,16 +1727,24 @@ export function buildPeriodizationBlueprint(
         // um +26–33 % verlaengern (versteckte Einzellauf-Spitze) ODER einen -27-%-Einbruch mit >+33 %
         // Wiedereinstiegssprung erzwingen. Daher behalten wir die bisherige Lauffrequenz (3 in W04 bei
         // gestuftem Einstieg, 4 ab W08) mit spuerbar kuerzeren, sehr lockeren Laeufen bei.
+        const prevBuildKmForRec = prevCalendarWeek ? prevCalendarWeek.targetWeeklyKm : currentBuildKm;
+        const prevBuildLrForRec = prevCalendarWeek
+          ? prevCalendarWeek.targetLongRunKm
+          : currentBuildLongRunKm;
         const prevRunDaysForRec = prevCalendarWeek ? prevCalendarWeek.targetRunDays : targetRunDays;
         const prevOtherRuns = Math.max(1, prevRunDaysForRec - 1);
-        const prevOtherAvg = (currentBuildKm - currentBuildLongRunKm) / prevOtherRuns;
-        const candKmKeepFreq = floor1(currentBuildKm * recoveryWeeklyFactor * dayScale);
+        const prevOtherAvg = Math.max(0, (prevBuildKmForRec - prevBuildLrForRec) / prevOtherRuns);
+        const effectiveRecWeeklyFactor = Math.min(recoveryWeeklyFactor, 0.85);
+        const effectiveRecLrFactor = Math.min(recoveryLongRunFactor, 0.85);
+        const maxAllowedRecKm = floor1(prevBuildKmForRec * effectiveRecWeeklyFactor * dayScale);
+        const maxAllowedRecLrKm = floor1(prevBuildLrForRec * effectiveRecLrFactor * dayScale);
+        const candKmKeepFreq = maxAllowedRecKm;
         const minOtherKeepFreq = getMinOtherRunsKm(targetRunDays, 'recovery');
         const candLrKeepFreq = floor1(
           Math.max(
             6.5,
             Math.min(
-              currentBuildLongRunKm * recoveryLongRunFactor * dayScale,
+              maxAllowedRecLrKm,
               candKmKeepFreq - minOtherKeepFreq
             )
           )
@@ -1303,7 +1755,7 @@ export function buildPeriodizationBlueprint(
           range.dayCount === 7 &&
           targetRunDays >= 3 &&
           candKmKeepFreq - candLrKeepFreq >= minOtherKeepFreq - 0.001 &&
-          candLrKeepFreq <= currentBuildLongRunKm * 0.855 &&
+          candLrKeepFreq <= prevBuildLrForRec * 0.855 &&
           candOtherAvgKeepFreq <= prevOtherAvg + 0.01;
 
         const isPostHmRecovery = Boolean(
@@ -1327,33 +1779,127 @@ export function buildPeriodizationBlueprint(
           targetWeeklyKm = round1(targetLongRunKm + postHmOtherSum);
           focusSummary = `Regenerationswoche nach Halbmarathon-Test (Mo vollstaendiger Ruhetag, Di kein belastendes Krafttraining, 3 lockere Laeufe Mi/Fr/So, keine Tempo-/Intervalleinheiten): Mi/Fr je ca. ${formatKmDeNum(round1(postHmOtherSum / otherCount))} km flexibel verkuerzbar oder als Ruhetag · So ${formatKmDeNum(targetLongRunKm)} km (max. 50 % Anteil) nur bei guter Erholung (moderate Ermuedung: 8–10 km oder Ruhetag · starke Ermuedung: Ruhetag · Schmerzen/Beschwerden: vollstaendig auslassen).`;
         } else if (canKeepAllRunDaysCleanly) {
-          targetWeeklyKm = candKmKeepFreq;
-          targetLongRunKm = candLrKeepFreq;
-          if (targetRunDays >= 4) {
-            keptRunsInRecoveryForLoadSafety = true;
+          // Phase 4.3.16: In der letzten Regenerationswoche vor der Spitzenphase (z. B. W15 nach W14)
+          // wird der Long Run im konservativen Modus / ohne leistungsorientiertes A-Ziel auf max. 16,0 km
+          // begrenzt. Im leistungsorientierten 3:50-h-Modus bei guter Basis & Erholung bleibt der
+          // regulaere −15-%-Deload erhalten, damit W16/W17 lange Laeufe von 25–28 km erreichen koennen
+          // (mit ausdruecklichem Hinweis, bei Ermuedung flexibel auf 15–16 km zu verkuerzen).
+          const isPrePeakRecoveryWeek =
+            profile.goalType === 'marathon' &&
+            peakWeekNum > 0 &&
+            weekNumber === peakWeekNum - 2 &&
+            candLrKeepFreq > 16.0;
+          if (isPrePeakRecoveryWeek && !isPerformanceMarathonGoal) {
+            const cappedW15Lr = needsConservativeProgression ? 15.5 : 16.0;
+            const otherCountW15 = Math.max(1, targetRunDays - 1);
+            const otherSumW15 = floor1(
+              Math.max(
+                getMinOtherRunsKm(targetRunDays, 'recovery'),
+                Math.min(otherCountW15 * prevOtherAvg * 0.92, maxAllowedRecKm - cappedW15Lr)
+              )
+            );
+            targetLongRunKm = cappedW15Lr;
+            targetWeeklyKm = floor1(Math.min(maxAllowedRecKm, cappedW15Lr + otherSumW15));
+            if (targetRunDays >= 4) {
+              keptRunsInRecoveryForLoadSafety = true;
+            }
+            focusSummary = `Regenerationswoche vor der Spitzenphase (bewusst ${targetRunDays} lockere Laeufe, Long Run auf ${formatKmDeNum(cappedW15Lr)} km begrenzt, keine Tempoeinheit): Priorisiert echte Erholung nach der Aufbauphase; bei schlechter Recovery oder Beschwerden weiter reduzieren (z. B. 12–14 km oder Ruhetag).`;
+          } else if (isPrePeakRecoveryWeek && isPerformanceMarathonGoal) {
+            targetWeeklyKm = candKmKeepFreq;
+            targetLongRunKm = candLrKeepFreq;
+            if (targetRunDays >= 4) {
+              keptRunsInRecoveryForLoadSafety = true;
+            }
+            focusSummary = `Regenerationswoche vor der Spitzenphase (−15 % Umfang, ${targetRunDays} rein lockere Laeufe ohne Tempoeinheit, Long Run max. ${formatKmDeNum(candLrKeepFreq)} km als Obergrenze): Priorisiert die Regenerationswirkung der gesamten Woche vor W16/W17 ohne starre 16-km-Bremse; bei Ermuedung flexibel auf 16–18 km verkuerzen, bei Beschwerden Ruhetag.`;
+          } else {
+            targetWeeklyKm = candKmKeepFreq;
+            targetLongRunKm = candLrKeepFreq;
+            if (targetRunDays >= 4) {
+              keptRunsInRecoveryForLoadSafety = true;
+            }
+            focusSummary =
+              targetRunDays >= 4
+                ? `Regenerationswoche (−15,0 % Umfang, bewusst ${targetRunDays} kuerzere, sehr lockere Laeufe): Alle Einzellaeufe werden spuerbar verkuerzt, um versteckte Einzellauf-Spitzen (wie bei 3 Laeufen) und einen zu grossen Wiedereinstiegssprung zu vermeiden.`
+                : `Regenerationswoche (−15,0 % Umfang, ${targetRunDays} kuerzere, sehr lockere Laeufe): Gezielte Entlastung vor dem Uebergang auf 4 Laufeinheiten/Woche.`;
           }
-          focusSummary =
-            targetRunDays >= 4
-              ? `Regenerationswoche (−15,0 % Umfang, bewusst ${targetRunDays} kuerzere, sehr lockere Laeufe): Alle Einzellaeufe werden spuerbar verkuerzt, um versteckte Einzellauf-Spitzen (wie bei 3 Laeufen) und einen zu grossen Wiedereinstiegssprung zu vermeiden.`
-              : `Regenerationswoche (−15,0 % Umfang, ${targetRunDays} kuerzere, sehr lockere Laeufe): Gezielte Entlastung vor dem Uebergang auf 4 Laufeinheiten/Woche.`;
         } else {
-          const reducedRunDays = Math.max(2, Math.min(targetRunDays, runsPerWeek - 1));
-          targetRunDays = reducedRunDays;
-          targetLongRunKm = floor1(Math.max(6.5, currentBuildLongRunKm * recoveryLongRunFactor * dayScale));
-          const otherCount = Math.max(1, targetRunDays - 1);
-          const cappedOtherSum = floor1(
-            Math.max(getMinOtherRunsKm(targetRunDays, 'recovery'), otherCount * prevOtherAvg * 0.95)
-          );
-          targetWeeklyKm = floor1(
-            Math.min(currentBuildKm * recoveryWeeklyFactor * dayScale, targetLongRunKm + cappedOtherSum)
-          );
-          // Sicherstellen, dass targetWeeklyKm >= targetLongRunKm + minOther
-          const minRecTotal = round1(targetLongRunKm + getMinOtherRunsKm(targetRunDays, 'recovery'));
-          if (targetWeeklyKm < minRecTotal) {
-            targetWeeklyKm = minRecTotal;
+          // Phase 4.3.5 & 4.3.10: Regenerationswoche strikt am realen Umfang der vorherigen Belastungswoche
+          // ausrichten (max. 85 % abgerundet). Mindestdistanzen duerfen die 85-%-Grenze niemals sprengen.
+          // Phase 4.3.10: Nicht allein wegen der 6,5-km-Long-Run-Untergrenze auf 1 Lauf abstuerzen,
+          // wenn 2 lockere Laeufe sauber innerhalb der 85-%-Wochen- und Long-Run-Grenze liegen
+          // (verhindert den −58-%-Kollaps und dauerhafte Abwaertsspiralen bei 10–12 km/Woche).
+          let recRunDays = Math.max(1, Math.min(targetRunDays, prevRunDaysForRec));
+          if (recRunDays >= 3 && maxAllowedRecKm < 6.5 + getMinOtherRunsKm(recRunDays, 'recovery') - 0.001) {
+            recRunDays = Math.max(1, Math.min(recRunDays - 1, runsPerWeek - 1, prevRunDaysForRec));
           }
-          focusSummary =
-            `Regenerationswoche (bewusst auf ${targetRunDays} lockere Laeufe reduziert): Gezielte Entlastung fuer Sehnen, Muskulatur und Herz-Kreislauf ohne verlaengerte Einzellaeufe.`;
+          while (
+            recRunDays > 2 &&
+            (maxAllowedRecKm < 6.5 + getMinOtherRunsKm(recRunDays, 'recovery') - 0.001 ||
+              maxAllowedRecLrKm < 6.5 - 0.001)
+          ) {
+            recRunDays -= 1;
+          }
+
+          // Pruefen, ob 2 lockere Laeufe sauber und ohne versteckte Einzellauf-Spitze moeglich sind
+          const MIN_EASY_REC_JOG_KM = 3.0;
+          if (recRunDays === 2) {
+            const twoRunLr = floor1(Math.min(maxAllowedRecLrKm, maxAllowedRecKm - MIN_EASY_REC_JOG_KM));
+            const twoRunOtherCap = floor1(
+              Math.min(
+                prevOtherAvg > 0 ? prevOtherAvg * 0.95 : twoRunLr,
+                twoRunLr,
+                maxAllowedRecKm - twoRunLr
+              )
+            );
+            if (twoRunLr < MIN_EASY_REC_JOG_KM || twoRunOtherCap < MIN_EASY_REC_JOG_KM) {
+              recRunDays = 1;
+            }
+          }
+
+          targetRunDays = recRunDays;
+
+          if (targetRunDays === 1) {
+            const singleRunKm = floor1(Math.min(maxAllowedRecKm, maxAllowedRecLrKm));
+            const safeSingleRunKm =
+              singleRunKm > 0 ? singleRunKm : floor1(Math.max(0.5, maxAllowedRecKm));
+            targetWeeklyKm = safeSingleRunKm;
+            targetLongRunKm = safeSingleRunKm;
+            focusSummary =
+              'Regenerationswoche (1 sehr lockerer Lauf bei niedrigem Einstiegsumfang): Gezielte Entlastung fuer Sehnen, Muskulatur und Herz-Kreislauf ohne kuenstliche Umfangserhoehung.';
+          } else if (targetRunDays === 2) {
+            const recLr = floor1(Math.min(maxAllowedRecLrKm, maxAllowedRecKm - MIN_EASY_REC_JOG_KM));
+            const recOther = floor1(
+              Math.max(
+                MIN_EASY_REC_JOG_KM,
+                Math.min(
+                  prevOtherAvg > 0 ? prevOtherAvg * 0.95 : recLr,
+                  recLr,
+                  maxAllowedRecKm - recLr
+                )
+              )
+            );
+            targetLongRunKm = recLr;
+            targetWeeklyKm = floor1(Math.min(maxAllowedRecKm, recLr + recOther));
+            if (targetLongRunKm > targetWeeklyKm) {
+              targetLongRunKm = targetWeeklyKm;
+            }
+            focusSummary =
+              'Regenerationswoche (bewusst auf 2 lockere Laeufe reduziert): Gezielte Entlastung innerhalb der 85-%-Grenze ohne kuenstliche Mindestdistanzen oder Umfangseinbruch.';
+          } else {
+            const minOther = getMinOtherRunsKm(targetRunDays, 'recovery');
+            targetLongRunKm = floor1(
+              Math.max(6.5, Math.min(maxAllowedRecLrKm, maxAllowedRecKm - minOther))
+            );
+            const otherCount = Math.max(1, targetRunDays - 1);
+            const cappedOtherSum = floor1(
+              Math.max(
+                minOther,
+                Math.min(otherCount * prevOtherAvg * 0.95, maxAllowedRecKm - targetLongRunKm)
+              )
+            );
+            targetWeeklyKm = floor1(Math.min(maxAllowedRecKm, targetLongRunKm + cappedOtherSum));
+            focusSummary = `Regenerationswoche (bewusst auf ${targetRunDays} lockere Laeufe reduziert): Gezielte Entlastung fuer Sehnen, Muskulatur und Herz-Kreislauf ohne verlaengerte Einzellaeufe.`;
+          }
         }
       } else {
         const isPostRecoveryReentry = Boolean(
@@ -1373,9 +1919,19 @@ export function buildPeriodizationBlueprint(
             false,
             isAfterHmTestRecovery
           );
-          if (weekNumber === test10kWeekNum && range.dayCount === 7 && targetRunDays >= 4) {
-            // In der 10-km-Testwoche bewusst 3 Laeufe fuer volle Erholung rund um den Leistungstest
-            targetRunDays = 3;
+          if (
+            weekNumber === test10kWeekNum &&
+            range.dayCount === 7 &&
+            targetRunDays >= 4 &&
+            currentBuildKm >= 15.0
+          ) {
+            // Phase 4.3.16: 10-km-Testwoche (W10) – Montagslauf darf maximal 7–8 km betragen.
+            // Bei < 36 km Wochenumfang reichen 3 Laeufe (Mo <= 8 km, Mi 10 km, So LR);
+            // ab >= 36 km werden 4 Laeufe beibehalten (Mo <= 7,5 km, Di Ruhe, Mi 10 km, Do Ruhe, Fr kurzer Shakeout, Sa Ruhe, So LR),
+            // damit der Montagslauf vor dem Test niemals ueberlang wird!
+            if (currentBuildKm < 36.0) {
+              targetRunDays = 3;
+            }
             diagnosticTest = '10k_test';
           }
           while (
@@ -1504,6 +2060,14 @@ export function buildPeriodizationBlueprint(
         ? 'half_marathon_test'
         : undefined;
 
+    const includeMarathonPace =
+      profile.goalType === 'marathon' &&
+      weekType === 'build' &&
+      !diagnosticTest &&
+      peakWeekNum > 0 &&
+      (weekNumber === peakWeekNum - 3 || weekNumber === peakWeekNum - 1) &&
+      weekQuality.allowQualityWorkouts === true;
+
     weeks.push({
       weekNumber,
       startDate: range.startDate,
@@ -1516,6 +2080,7 @@ export function buildPeriodizationBlueprint(
       targetLongRunKm,
       allowQualityWorkouts:
         diagnosticTest === 'half_marathon_test' ? false : weekQuality.allowQualityWorkouts,
+      ...(includeMarathonPace ? { includeMarathonPace: true } : {}),
       ...(diagnosticTest ? { diagnosticTest } : {}),
       ...(postDiagnosticRecovery ? { postDiagnosticRecovery } : {}),
       focusSummary,
@@ -1586,8 +2151,166 @@ export function buildPeriodizationBlueprint(
     raceDate: alignedToTargetDate && targetEndDate ? targetEndDate : null,
     eventName: cleanEventName,
     transitionPeriod,
+    trainingMode: trainingModeDecision,
     warnings,
     weeks,
+  };
+}
+
+export interface MarathonReadinessInput {
+  blueprint: PeriodizationPlanBlueprint;
+  profile: PeriodizationProfileInput;
+  history: TrainingHistoryInput;
+}
+
+export interface MarathonReadinessAssessment {
+  isEligible: boolean;
+  level: 'eligible' | 'eligible_with_caution' | 'not_eligible';
+  reasons: string[];
+  alternativeRecommendationDe: string | null;
+  summaryDe: string;
+  metrics: {
+    avgWeeklyRunKm4Weeks: number;
+    runsLast28Days: number;
+    runsPerWeek: number;
+    totalWeeks: number;
+    achievablePeakWeeklyKm: number;
+    achievableMaxLongRunKm: number;
+    goalDistanceKm: number | null;
+    raceDate: string | null;
+  };
+}
+
+/**
+ * Phase 4.3.10: Sportliche Eignungspruefung fuer mehrwoechige Marathonplaene (`marathon_block`).
+ *
+ * Prueft realen 4-Wochen-Ausgangsumfang, Laufkontinuitaet, Trainingshaeufigkeit, konservativ
+ * erreichbaren Spitzenumfang, laengsten geplanten Trainingslauf sowie die verbleibende
+ * Vorbereitungszeit bis zum Zieltermin.
+ *
+ * Ein formal bestandener Struktur-Validator ist kein Beweis fuer sportliche Marathontauglichkeit:
+ * Wenn die Basis fuer einen sicheren Aufbau Richtung 42,195 km nicht ausreicht, wird kein
+ * Marathonplan vorgeschlagen oder aktiviert, sondern eine sachliche Begruendung mit Alternative geliefert.
+ */
+export function evaluateMarathonReadiness(
+  input: MarathonReadinessInput
+): MarathonReadinessAssessment {
+  const { blueprint, profile, history } = input;
+  const avgWeeklyRunKm4Weeks = round1(Math.max(0, Number(history.avgWeeklyRunKm4Weeks) || 0));
+  const runsLast28Days = Math.max(0, Math.round(Number(history.runsLast28Days) || 0));
+  const runsPerWeek = Math.max(1, Math.min(7, Math.round(profile.runsPerWeek)));
+  const totalWeeks = blueprint.totalWeeks;
+  const achievablePeakWeeklyKm = round1(Math.max(0, blueprint.peakWeeklyKm));
+  const trainingWeeks = blueprint.weeks.filter((w) => w.weekType !== 'race');
+  const achievableMaxLongRunKm = round1(
+    trainingWeeks.reduce((maxKm, w) => Math.max(maxKm, w.targetLongRunKm), 0)
+  );
+  const goalDistanceKm = GOAL_DISTANCE_KM[profile.goalType];
+  const raceDate = blueprint.raceDate ?? profile.goalTargetDate ?? null;
+
+  const metrics = {
+    avgWeeklyRunKm4Weeks,
+    runsLast28Days,
+    runsPerWeek,
+    totalWeeks,
+    achievablePeakWeeklyKm,
+    achievableMaxLongRunKm,
+    goalDistanceKm,
+    raceDate,
+  };
+
+  if (blueprint.planScope !== 'marathon_block' || profile.goalType !== 'marathon') {
+    return {
+      isEligible: true,
+      level: 'eligible',
+      reasons: [],
+      alternativeRecommendationDe: null,
+      summaryDe: 'Sportliche Marathon-Eignungspruefung ist fuer diesen Plantyp nicht erforderlich.',
+      metrics,
+    };
+  }
+
+  const blockingReasons: string[] = [];
+  const cautionReasons: string[] = [];
+
+  if (avgWeeklyRunKm4Weeks < 15.0) {
+    blockingReasons.push(
+      `Aktueller 4-Wochen-Umfang (${formatKmDeNum(avgWeeklyRunKm4Weeks)} km/Woche) liegt unter 15,0 km/Woche.`
+    );
+  }
+  if (runsLast28Days < 4) {
+    blockingReasons.push(
+      `Nur ${runsLast28Days} dokumentierte Laeufe in den letzten 28 Tagen (fuer einen Marathonblock ist eine stabile Laufkontinuitaet von mindestens 4 Laeufen in 4 Wochen erforderlich).`
+    );
+  }
+  if (achievablePeakWeeklyKm < 30.0) {
+    blockingReasons.push(
+      `Konservativ erreichbarer Spitzenumfang (${formatKmDeNum(achievablePeakWeeklyKm)} km/Woche) bleibt unter 30,0 km/Woche.`
+    );
+  }
+  if (achievableMaxLongRunKm < 18.0) {
+    blockingReasons.push(
+      `Laengster konservativ geplanter Trainingslauf (${formatKmDeNum(achievableMaxLongRunKm)} km) bleibt unter 18,0 km – der Abstand zur Marathondistanz (42,195 km) waere deutlich zu gross.`
+    );
+  }
+  if (totalWeeks < 10 && avgWeeklyRunKm4Weeks < 35.0) {
+    blockingReasons.push(
+      `Verbleibende Vorbereitungszeit (${totalWeeks} Wochen) ist fuer die aktuelle Basis (${formatKmDeNum(avgWeeklyRunKm4Weeks)} km/Woche) fuer einen Marathonaufbau zu kurz.`
+    );
+  }
+
+  if (blockingReasons.length > 0) {
+    const raceDateNote = raceDate ? ` bis zum ${formatIsoDeDate(raceDate)}` : '';
+    const alternativeRecommendationDe =
+      avgWeeklyRunKm4Weeks < 12.0 || runsLast28Days < 4
+        ? 'Empfohlene Alternative: Starte zuerst mit einem 8–12-woechigen Grundlagenaufbau (Ziel: stabil 18–25 km/Woche bei 3–4 lockeren Laeufen) oder einem 10-km-Ziel, bevor du in einen Marathonblock einsteigst.'
+        : 'Empfohlene Alternative: Festige zunaechst ueber 6–10 Wochen deine Grundlagenausdauer (Ziel: konstant >= 18–20 km/Woche) oder waehle als Zwischenziel eine Halbmarathon-Vorbereitung, bevor du einen 42,195-km-Marathonplan startest.';
+
+    return {
+      isEligible: false,
+      level: 'not_eligible',
+      reasons: blockingReasons,
+      alternativeRecommendationDe,
+      summaryDe: `Fuer einen 42,195-km-Marathonplan${raceDateNote} reicht die aktuelle Trainingsbasis noch nicht fuer einen sportlich sinnvollen und verletzungspraeventiven Aufbau aus (${blockingReasons.join(' ')}). ${alternativeRecommendationDe}`,
+      metrics,
+    };
+  }
+
+  if (achievablePeakWeeklyKm < 44.0) {
+    cautionReasons.push(
+      `Konservativer Spitzenumfang liegt bei ca. ${formatKmDeNum(achievablePeakWeeklyKm)} km/Woche (unter 44 km).`
+    );
+  }
+  if (achievableMaxLongRunKm < 25.0) {
+    cautionReasons.push(
+      `Laengster geplanter Trainingslauf liegt bei ca. ${formatKmDeNum(achievableMaxLongRunKm)} km (unter 25 km).`
+    );
+  }
+  if (runsPerWeek < 3) {
+    cautionReasons.push(
+      `Mit ${runsPerWeek} geplanten Lauftagen pro Woche ist der Umfangsspielraum fuer einen Marathon deutlich begrenzt.`
+    );
+  }
+
+  if (cautionReasons.length > 0) {
+    return {
+      isEligible: true,
+      level: 'eligible_with_caution',
+      reasons: cautionReasons,
+      alternativeRecommendationDe:
+        'Hinweis: Der Plan ist als konservativer Finisher-Aufbau machbar; fuer einen entspannteren Marathonblock waeren 3–4 Lauftage und >= 20 km/Woche Ausgangsbasis ideal.',
+      summaryDe: `Marathonblock ist konservativ moeglich, bewegt sich aber im unteren Belastungsbereich (${cautionReasons.join(' ')}).`,
+      metrics,
+    };
+  }
+
+  return {
+    isEligible: true,
+    level: 'eligible',
+    reasons: [],
+    alternativeRecommendationDe: null,
+    summaryDe: `Trainingsbasis ist fuer einen progressiven Marathonaufbau geeignet (Ausgangsbasis ${formatKmDeNum(avgWeeklyRunKm4Weeks)} km/Woche, konservativer Peak ca. ${formatKmDeNum(achievablePeakWeeklyKm)} km, laengster Lauf ca. ${formatKmDeNum(achievableMaxLongRunKm)} km).`,
+    metrics,
   };
 }
 
@@ -2604,6 +3327,230 @@ export function analyzeAmazfitFatigueSignals(
 // 6. Trigger-Entscheidung & Harte Ueberlastungs-Guardrails fuer Vorschlaege
 // ----------------------------------------------------------------------------
 
+export interface RecoverySignalInput {
+  referenceDate: string;
+  score: number | null;
+  zone: 'green' | 'yellow' | 'red' | 'unavailable';
+  confidence: 'high' | 'medium' | 'limited' | 'insufficient';
+  coveragePct: number;
+  isProvisional: boolean;
+  recommendedMaxIntensity: 'rest' | 'low' | 'moderate' | 'high' | 'unknown';
+  trend7d: {
+    direction: 'improving' | 'stable' | 'declining' | 'insufficient';
+    consecutiveDecliningDays: number;
+    medianScore: number | null;
+  };
+  checkIn: {
+    hasTodayCheckIn: boolean;
+    feelingLevel: 1 | 2 | 3 | 4 | 5 | null;
+    sorenessLevel: 0 | 1 | 2 | 3 | null;
+    hasPain: boolean;
+    painArea: string | null;
+    feelsSick: boolean;
+  };
+  safetyOverride: {
+    active: boolean;
+    maxRecommendedIntensity: 'rest' | 'low' | 'moderate' | 'high' | 'unknown';
+    warningTitle: string | null;
+    warningMessage: string | null;
+  };
+}
+
+const WORKOUT_INTENSITY_RANK: Record<WorkoutIntensity, number> = {
+  rest: 0,
+  low: 1,
+  moderate: 2,
+  high: 3,
+};
+
+/**
+ * Bestimmt deterministisch die maximal zulaessige Trainingsintensitaet anhand
+ * der verbindlichen Phase-4.2.2-Sicherheitsregeln.
+ * Liefert null, wenn keine Einschraenkung vorliegt (ein hoher Score erhoeht NIEMALS die Belastung).
+ */
+export function resolveRecoveryIntensityCeiling(
+  recovery?: RecoverySignalInput | null
+): WorkoutIntensity | null {
+  if (!recovery) return null;
+
+  // 1. Absolute Prioritaet: Schmerzen oder Krankheit -> REST (unabhaengig vom Score)
+  if (recovery.checkIn.hasPain || recovery.checkIn.feelsSick) {
+    return 'rest';
+  }
+  if (
+    recovery.safetyOverride.active &&
+    recovery.safetyOverride.maxRecommendedIntensity === 'rest'
+  ) {
+    return 'rest';
+  }
+
+  // 2. Starker Muskelkater (>= 2) oder schlechtes Befinden (<= 2) -> maximal LOW
+  if (
+    (typeof recovery.checkIn.sorenessLevel === 'number' && recovery.checkIn.sorenessLevel >= 2) ||
+    (typeof recovery.checkIn.feelingLevel === 'number' && recovery.checkIn.feelingLevel <= 2)
+  ) {
+    return 'low';
+  }
+  if (
+    recovery.safetyOverride.active &&
+    recovery.safetyOverride.maxRecommendedIntensity === 'low'
+  ) {
+    return 'low';
+  }
+
+  // 3. Unzureichende Daten -> keine erfundene Recovery-Empfehlung oder kuenstliche Deckelung
+  if (recovery.confidence === 'insufficient' || recovery.score === null) {
+    return null;
+  }
+
+  // 4. Auffaellig niedriger Recovery Score (rote Zone) -> maximal LOW
+  if (recovery.zone === 'red') {
+    return 'low';
+  }
+
+  // 5. Eingeschraenkte Aussagekraft (limited) -> maximal MODERATE
+  if (recovery.confidence === 'limited') {
+    return 'moderate';
+  }
+
+  return null;
+}
+
+export interface DailyWorkoutGuardrailTarget {
+  title: string;
+  summary: string;
+  workoutType: WorkoutType;
+  workoutTypeLabel: string;
+  intensity: WorkoutIntensity;
+  targetDurationMin: number;
+  targetDistanceKm: number;
+  targetPaceRange: string;
+  targetHrHint: string;
+  reasoning: string[];
+  dataLimitationsNote: string;
+}
+
+/**
+ * Deterministische Nachpruefung der heutigen KI-Empfehlung (running-coach-generate).
+ * Gemini darf Sicherheitsregeln (REST / LOW / MODERATE) niemals ueberschreiben;
+ * ein hoher Recovery Score darf einen Ruhetag niemals streichen oder verschaerfen.
+ */
+export function enforceRecoveryGuardrailOnDailyWorkout<T extends DailyWorkoutGuardrailTarget>(
+  daily: T,
+  recovery?: RecoverySignalInput | null
+): { daily: T; adjusted: boolean; reason: string | null } {
+  if (!recovery) {
+    return { daily, adjusted: false, reason: null };
+  }
+
+  // Ein geplanter Ruhetag wird durch einen hohen Recovery Score niemals in ein Training geaendert.
+  if (daily.workoutType === 'rest' || daily.intensity === 'rest') {
+    return { daily, adjusted: false, reason: null };
+  }
+
+  const ceiling = resolveRecoveryIntensityCeiling(recovery);
+  if (!ceiling) {
+    return { daily, adjusted: false, reason: null };
+  }
+
+  if (ceiling === 'rest') {
+    const reasonText = recovery.checkIn.feelsSick
+      ? 'Sicherheitsregel aktiv: Aufgrund von gemeldetem Krankheitsgefühl im Tages-Check-in wird heute ein Ruhetag (REST) empfohlen (keine medizinische Diagnose).'
+      : `Sicherheitsregel aktiv: Aufgrund von gemeldeten Schmerzen${
+          recovery.checkIn.painArea ? ` (${recovery.checkIn.painArea})` : ''
+        } im Tages-Check-in wird heute ein Ruhetag (REST) empfohlen (keine medizinische Diagnose).`;
+    return {
+      adjusted: true,
+      reason: reasonText,
+      daily: {
+        ...daily,
+        title: 'Ruhetag & Erholung (Sicherheitshinweis)',
+        summary: reasonText,
+        workoutType: 'rest',
+        workoutTypeLabel: 'Ruhetag',
+        intensity: 'rest',
+        targetDurationMin: 0,
+        targetDistanceKm: 0,
+        targetPaceRange: 'Kein Tempo-Ziel',
+        targetHrHint: 'Vollständige Erholung (keine Trainingsbelastung)',
+        reasoning: [reasonText, ...daily.reasoning.slice(0, 3)],
+      },
+    };
+  }
+
+  const exceedsCeiling =
+    WORKOUT_INTENSITY_RANK[daily.intensity] > WORKOUT_INTENSITY_RANK[ceiling] ||
+    (ceiling === 'low' &&
+      (daily.workoutType === 'tempo' ||
+        daily.workoutType === 'intervals' ||
+        daily.workoutType === 'long_run')) ||
+    (ceiling === 'moderate' && daily.workoutType === 'intervals');
+
+  if (!exceedsCeiling) {
+    return { daily, adjusted: false, reason: null };
+  }
+
+  if (ceiling === 'low') {
+    const reasonText =
+      'Sicherheitsregel aktiv: Aufgrund deiner aktuellen Regenerations- bzw. Check-in-Signale wurde die heutige Empfehlung auf maximal niedrige Intensität (LOW) begrenzt.';
+    const downgradedType: WorkoutType =
+      daily.workoutType === 'tempo' ||
+      daily.workoutType === 'intervals' ||
+      daily.workoutType === 'long_run'
+        ? 'recovery_run'
+        : daily.workoutType;
+    const isRun = RUNNING_WORKOUT_TYPES.has(downgradedType);
+    const cappedDistance =
+      downgradedType === 'recovery_run' && daily.targetDistanceKm > 6
+        ? 5.0
+        : daily.targetDistanceKm;
+    const cappedDuration =
+      downgradedType === 'recovery_run' && daily.targetDurationMin > 45
+        ? 35
+        : daily.targetDurationMin;
+
+    return {
+      adjusted: true,
+      reason: reasonText,
+      daily: {
+        ...daily,
+        title:
+          downgradedType === 'recovery_run'
+            ? 'Sehr lockerer Erholungslauf (LOW)'
+            : daily.title,
+        workoutType: downgradedType,
+        workoutTypeLabel:
+          downgradedType === 'recovery_run' ? 'Erholungslauf' : daily.workoutTypeLabel,
+        intensity: 'low',
+        targetDistanceKm: isRun ? cappedDistance : 0,
+        targetDurationMin: cappedDuration,
+        targetPaceRange: isRun ? 'Sehr lockeres Gesprächstempo (RPE 2–3/10)' : 'Kein Tempo-Ziel',
+        reasoning: [reasonText, ...daily.reasoning.slice(0, 3)],
+      },
+    };
+  }
+
+  // ceiling === 'moderate' (z. B. confidence === 'limited')
+  const reasonText =
+    'Vorsorgliche Intensitätsbegrenzung: Bei eingeschränkter Recovery-Aussagekraft (limited) wird die heutige Empfehlung auf maximal moderate Intensität (MODERATE) begrenzt.';
+  const downgradedType: WorkoutType =
+    daily.workoutType === 'intervals' ? 'easy_run' : daily.workoutType;
+  return {
+    adjusted: true,
+    reason: reasonText,
+    daily: {
+      ...daily,
+      workoutType: downgradedType,
+      workoutTypeLabel:
+        downgradedType === 'easy_run' && daily.workoutType === 'intervals'
+          ? 'Grundlagenlauf'
+          : daily.workoutTypeLabel,
+      intensity: 'moderate',
+      reasoning: [reasonText, ...daily.reasoning.slice(0, 3)],
+    },
+  };
+}
+
 export interface TriggerDecision {
   shouldProposeAdaptation: boolean;
   triggerType: AdaptationTriggerType | null;
@@ -2613,7 +3560,10 @@ export interface TriggerDecision {
 export function decideAdaptationTrigger(
   evalSummary: SessionEvaluationSummary,
   fatigue: AmazfitFatigueAnalysis,
-  hasEditableRemainingDays: boolean
+  hasEditableRemainingDays: boolean,
+  recovery?: RecoverySignalInput | null,
+  nextOpenSession?: { workoutType: WorkoutType; intensity: WorkoutIntensity } | null,
+  trainingMode?: MarathonTrainingModeDecision | null
 ): TriggerDecision {
   if (!hasEditableRemainingDays) {
     return {
@@ -2623,14 +3573,101 @@ export function decideAdaptationTrigger(
     };
   }
 
-  // Regeneration hat Vorrang vor starrem Plan (aber immer nur als Vorschlag!)
-  if (fatigue.shouldSuggestRecoveryAdaptation) {
+  // 1. Recovery- & Check-in-Signale (hoechste Sicherheitsprioritaet – immer nur bestaetigungspflichtiger Vorschlag!)
+  if (recovery) {
+    const nextIsRest =
+      nextOpenSession?.workoutType === 'rest' || nextOpenSession?.intensity === 'rest';
+    const nextIsLowOrRest = nextIsRest || nextOpenSession?.intensity === 'low';
+
+    if (recovery.checkIn.feelsSick && !nextIsRest) {
+      return {
+        shouldProposeAdaptation: true,
+        triggerType: 'recovery_signal',
+        triggerSummary:
+          'Krankheitsgefühl im Tages-Check-in gemeldet – Ruhetag (REST) als Anpassungsvorschlag prüfen.',
+      };
+    }
+
+    if (recovery.checkIn.hasPain && !nextIsRest) {
+      return {
+        shouldProposeAdaptation: true,
+        triggerType: 'recovery_signal',
+        triggerSummary: `Schmerzen${
+          recovery.checkIn.painArea ? ` (${recovery.checkIn.painArea})` : ''
+        } im Tages-Check-in gemeldet – Ruhetag (REST) als Anpassungsvorschlag prüfen.`,
+      };
+    }
+
+    if (
+      ((typeof recovery.checkIn.sorenessLevel === 'number' &&
+        recovery.checkIn.sorenessLevel >= 2) ||
+        (typeof recovery.checkIn.feelingLevel === 'number' &&
+          recovery.checkIn.feelingLevel <= 2)) &&
+      !nextIsLowOrRest
+    ) {
+      return {
+        shouldProposeAdaptation: true,
+        triggerType: 'recovery_signal',
+        triggerSummary:
+          'Deutlicher Muskelkater oder gedrücktes Befinden im Check-in – Belastungsreduktion auf maximal LOW prüfen.',
+      };
+    }
+
+    // Bei insufficient (ohne Schmerz/Krankheit) keinen kuenstlichen Recovery-Trigger ausloesen
+    if (recovery.confidence !== 'insufficient' && recovery.score !== null) {
+      if (recovery.zone === 'red' && !nextIsLowOrRest) {
+        return {
+          shouldProposeAdaptation: true,
+          triggerType: 'recovery_signal',
+          triggerSummary: `Niedriger Recovery Score (${recovery.score} %, Rote Zone) – geplante Belastung schonend reduzieren.`,
+        };
+      }
+
+      if (recovery.trend7d.consecutiveDecliningDays >= 3 && !nextIsLowOrRest) {
+        return {
+          shouldProposeAdaptation: true,
+          triggerType: 'recovery_signal',
+          triggerSummary: `Recovery seit ${recovery.trend7d.consecutiveDecliningDays} Tagen in Folge rückläufig – Entlastung prüfen.`,
+        };
+      }
+
+      if (recovery.confidence === 'limited' && nextOpenSession?.intensity === 'high') {
+        return {
+          shouldProposeAdaptation: true,
+          triggerType: 'recovery_signal',
+          triggerSummary:
+            'Eingeschränkte Recovery-Aussagekraft (limited) – geplante hohe Intensität vorsorglich auf maximal Moderat reduzieren.',
+        };
+      }
+    }
+  }
+
+  // 1b. Phase 4.3.17: Dynamischer Wechsel in den konservativen Modus (mehrtaegige Ermuedung / Override)
+  //     loest bei bevorstehender Tempo-, Intervall-, Marathonpace- oder Peak-Einheit einen konkreten
+  //     bestaetigungspflichtigen pending-Vorschlag aus (ein Wechsel zurueck zu performance loest
+  //     bewusst KEINEN automatischen Belastungsanstieg aus!).
+  if (
+    trainingMode &&
+    trainingMode.mode === 'conservative' &&
+    (trainingMode.safetyOverrideActive || trainingMode.multiDayFatigueDetected) &&
+    nextOpenSession &&
+    (nextOpenSession.workoutType === 'tempo' ||
+      nextOpenSession.workoutType === 'intervals' ||
+      nextOpenSession.intensity === 'high' ||
+      (nextOpenSession.workoutType === 'long_run' && nextOpenSession.intensity === 'moderate'))
+  ) {
     return {
       shouldProposeAdaptation: true,
       triggerType: 'recovery_signal',
-      triggerSummary: fatigue.summaryDe.slice(0, 290),
+      triggerSummary: `Dynamischer Wechsel in den konservativen Modus (${trainingMode.reasons.join('; ')}) – geplante Tempo-/Schlüsseleinheit schonend anpassen.`,
     };
   }
+
+  // 2. Hinweis zur Recovery-Architektur:
+  //    `analyzeAmazfitFatigueSignals()` (Legacy) liefert ausschliesslich ergaenzende Rohsignale
+  //    und besitzt KEINE eigenstaendige Entscheidungs- oder Trigger-Befugnis mehr (auch nicht
+  //    ueber alte Profilnotizen). Alle Recovery-Entscheidungen und Schmerz-/Krankheits-Overrides
+  //    laufen ausschliesslich ueber die neue Recovery-Engine (Schritt 1 & 1b oben).
 
   if (evalSummary.missedKeySessionCount >= 1 || evalSummary.missedCount >= 2) {
     return {
@@ -2712,6 +3749,7 @@ export interface GuardrailValidationInput {
   longestRunKmLast8Weeks: number | null;
   triggerType: AdaptationTriggerType;
   candidateChanges: CandidateSessionChange[];
+  recovery?: RecoverySignalInput | null;
 }
 
 export interface GuardrailCheckReport {
@@ -2741,13 +3779,51 @@ function isDemandingSession(workoutType: WorkoutType, intensity: WorkoutIntensit
 }
 
 /**
+ * Prueft, ob ein schwerwiegendes oder mehrtaegiges Recovery-Warnsignal vorliegt
+ * (Schmerz/Krankheit/Sicherheits-Override, Rote Zone oder >= 3 Tage Abwaertstrend).
+ * Bei moderaten/akuten Signalen wird der Anpassungshorizont strikt auf 24-48h (max. 2 Einheiten) begrenzt.
+ */
+export function isSevereOrMultiDayRecoverySignal(
+  recovery?: RecoverySignalInput | null
+): boolean {
+  if (!recovery) return false;
+  return Boolean(
+    recovery.checkIn.feelsSick ||
+      recovery.checkIn.hasPain ||
+      recovery.safetyOverride.active ||
+      recovery.zone === 'red' ||
+      recovery.trend7d.consecutiveDecliningDays >= 3
+  );
+}
+
+/**
+ * Begrenzt die bearbeitbaren Einheiten bei moderaten Recovery-Signalen auf die naechsten
+ * 48 Stunden (todayVienna .. todayVienna + 2 Tage) und maximal 2 Einheiten, damit weiter
+ * entfernte Einheiten (z. B. Long Run in 5-6 Tagen) nicht grundlos veraendert werden.
+ */
+export function scopeEditableSessionsForRecovery(
+  editableSessions: PlanSessionSnapshot[],
+  todayVienna: string,
+  recovery?: RecoverySignalInput | null
+): PlanSessionSnapshot[] {
+  if (isSevereOrMultiDayRecoverySignal(recovery)) {
+    return editableSessions;
+  }
+  const within48h = editableSessions.filter((s) => {
+    const daysAhead = diffDaysIso(s.sessionDate, todayVienna);
+    return daysAhead >= 0 && daysAhead <= 2;
+  });
+  return within48h.slice(0, 2);
+}
+
+/**
  * Prueft einen KI- oder Regel-Anpassungsvorschlag gegen alle harten Sicherheits- &
  * Ueberlastungsregeln, bevor er als pending-Vorschlag gespeichert werden darf.
  */
 export function validateAdaptationProposal(
   input: GuardrailValidationInput
 ): GuardrailCheckReport {
-  const {
+    const {
     todayVienna,
     weekSessions,
     originalWeekTargetKm,
@@ -2756,6 +3832,7 @@ export function validateAdaptationProposal(
     longestRunKmLast8Weeks,
     triggerType,
     candidateChanges,
+    recovery,
   } = input;
 
   const rejectedReasons: string[] = [];
@@ -2813,6 +3890,68 @@ export function validateAdaptationProposal(
       targetHrHint: cand.after.targetHrHint?.trim().slice(0, 140) || null,
       notes: cand.after.notes?.trim().slice(0, 400) || null,
     };
+
+    // Phase 4.2.2: Harte Recovery-Sicherheitsregeln (Gemini darf diese niemals ueberschreiben!)
+    if (triggerType === 'recovery_signal') {
+      // Horizon-Guardrail: Bei moderaten Recovery-Signalen (ohne Schmerz/Krankheit/Rote Zone/3T-Trend)
+      // duerfen maximal die naechsten 48 Stunden (<= 2 Tage ab heute) und hoechstens 2 Einheiten
+      // angepasst werden. Weiter entfernte Einheiten bleiben unberuehrt.
+      const severeOrMultiDay = isSevereOrMultiDayRecoverySignal(recovery);
+      const daysAhead = diffDaysIso(existing.sessionDate, todayVienna);
+      if (!severeOrMultiDay && (daysAhead > 2 || validatedChanges.length >= 2)) {
+        adjustmentsApplied.push(
+          `Aenderung am ${existing.sessionDate} uebersprungen (moderates Recovery-Signal begrenzt auf 24-48h / max. 2 Einheiten).`
+        );
+        continue;
+      }
+
+      if (existing.workoutType === 'rest' && sanitizedAfter.workoutType !== 'rest') {
+        rejectedReasons.push(
+          `Geplanter Ruhetag am ${existing.sessionDate} darf nicht durch ein Recovery-Signal in ein Training umgewandelt werden.`
+        );
+        continue;
+      }
+      if (
+        WORKOUT_INTENSITY_RANK[sanitizedAfter.intensity] >
+        WORKOUT_INTENSITY_RANK[existing.intensity]
+      ) {
+        rejectedReasons.push(
+          `Intensitaet am ${existing.sessionDate} darf bei einem Recovery-Signal nicht erhoeht werden (${existing.intensity} -> ${sanitizedAfter.intensity}).`
+        );
+        continue;
+      }
+    }
+
+    if (recovery && existing.sessionDate === todayVienna) {
+      const ceiling = resolveRecoveryIntensityCeiling(recovery);
+      if (ceiling === 'rest' && sanitizedAfter.workoutType !== 'rest') {
+        rejectedReasons.push(
+          `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Bei Schmerzen oder Krankheitsgefuehl ist ausschliesslich ein Ruhetag (REST) zulaessig.`
+        );
+        continue;
+      }
+      if (
+        ceiling === 'low' &&
+        (WORKOUT_INTENSITY_RANK[sanitizedAfter.intensity] > WORKOUT_INTENSITY_RANK.low ||
+          sanitizedAfter.workoutType === 'tempo' ||
+          sanitizedAfter.workoutType === 'intervals')
+      ) {
+        rejectedReasons.push(
+          `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Maximal niedrige Intensitaet (LOW) zulaessig.`
+        );
+        continue;
+      }
+      if (
+        ceiling === 'moderate' &&
+        (WORKOUT_INTENSITY_RANK[sanitizedAfter.intensity] > WORKOUT_INTENSITY_RANK.moderate ||
+          sanitizedAfter.workoutType === 'intervals')
+      ) {
+        rejectedReasons.push(
+          `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Bei eingeschraenkter Aussagekraft (limited) ist maximal moderate Intensitaet (MODERATE) zulaessig.`
+        );
+        continue;
+      }
+    }
 
     validatedChanges.push({
       sessionId: existing.id,
@@ -4242,16 +5381,15 @@ export function validatePlanBeforeActivation(
 
     // Zusaetzlicher Konservativitaets-Schutz gegenueber realer 4-Wochen-Historie:
     // Verhindert zu aggressive Einstiegsspruenge (z. B. +34 % von 16,9 auf 22,6 km in Woche 1).
-    if (
-      input.history.runsLast28Days >= 4 &&
-      input.history.avgWeeklyRunKm4Weeks >= 10
-    ) {
-      const maxHistoryEntryKm = round1(
-        Math.min(
-          input.history.avgWeeklyRunKm4Weeks * 1.20 + 0.3,
-          input.history.avgWeeklyRunKm4Weeks + 3.2
-        )
-      );
+    // Phase 4.3.19 (Option 2): Ausschliesslich bei explizitem 19-Wochen-Transfer (`skippedInitialWeek === true`)
+    // UND real belegten letzten 7 Tagen (`runKmLast7Days >= avgWeeklyRunKm4Weeks`, `avg >= 15 km`)
+    // darf die uebernommene neue W01 bis min(runKmLast7Days, avg * 1,22) reichen – niemals darueber!
+    const week1EntryCap = evaluateWeek1HistoryEntryCap(
+      input.history,
+      blueprint.skippedInitialWeek === true
+    );
+    if (week1EntryCap.applies && week1EntryCap.effectiveValidatorMaxKm !== null) {
+      const maxHistoryEntryKm = week1EntryCap.effectiveValidatorMaxKm;
       if (sumWeek1Km > maxHistoryEntryKm) {
         weeklyKmMatchesSessions = false;
         errors.push(
@@ -4833,6 +5971,10 @@ export interface ComputeAdaptedNewWeekInput {
   experienceLevel?: ExperienceLevel;
   totalWeeks?: number;
   raceBenchmarks?: RaceBenchmarkInput | null;
+  /** Optionaler serverseitiger Recovery-Kontext fuer Wochenwechsel (Phase 4.3.17). */
+  recovery?: CoachRecoveryContext | null;
+  /** Optionale dynamische Moduswahl (Phase 4.3.17: begrenzt W15/W17 im konservativen Modus). */
+  trainingMode?: MarathonTrainingModeDecision | null;
 }
 
 export interface AdaptedNewWeekTargets {
@@ -4860,7 +6002,7 @@ export interface AdaptedNewWeekTargets {
 export function computeAdaptedNewWeekTargets(
   input: ComputeAdaptedNewWeekInput
 ): AdaptedNewWeekTargets {
-  const { plannedWeek, fatigueAnalysis, profileNotes } = input;
+  const { plannedWeek, fatigueAnalysis, profileNotes, recovery = null, trainingMode = null } = input;
   const sortedPrev = [...input.previousWeeks].sort((a, b) => a.weekNumber - b.weekNumber);
   const prevWeek = sortedPrev.length > 0 ? sortedPrev[sortedPrev.length - 1] : null;
   const plannedKm = round1(Math.max(0, plannedWeek.targetWeeklyKm));
@@ -5236,6 +6378,36 @@ export function computeAdaptedNewWeekTargets(
     Number(input.longestRunKmLast8Weeks) || 0,
     ...sortedPrev.map((w) => w.longestActualRunKm || 0)
   );
+  // Phase 4.3.17: Dynamischer konservativer Modus (mehrtaegige Ermuedung oder aktiver Recovery-Override)
+  // begrenzt beim Wochenwechsel W15 flexibel (<= 16 km bzw. <= 14 km bei Override) und entfernt
+  // Tempo-/Marathonpace-Reize fuer betroffene neue Wochen, ohne im performance-Modus Zusatzlast zu erzwingen.
+  const isConservativeDynamic = Boolean(
+    (trainingMode &&
+      trainingMode.mode === 'conservative' &&
+      (trainingMode.safetyOverrideActive || trainingMode.multiDayFatigueDetected)) ||
+      recovery?.safetyOverride.active
+  );
+  if (isConservativeDynamic && plannedWeek.weekType !== 'race') {
+    const isHardOverride = Boolean(trainingMode?.safetyOverrideActive || recovery?.safetyOverride.active);
+    if (plannedWeek.weekType === 'recovery') {
+      const capRecLr = isHardOverride ? 14.0 : 16.0;
+      if (targetLr > capRecLr) {
+        targetLr = capRecLr;
+        targetKm = round1(Math.min(targetKm, Math.max(capRecLr, plannedKm * 0.92)));
+      }
+      maxAllowedIntensity = 'low';
+      allowQualityWorkouts = false;
+    } else {
+      targetKm = round1(Math.min(targetKm, plannedKm * (isHardOverride ? 0.80 : 0.90)));
+      targetLr = round1(Math.min(targetLr, plannedLongRun * (isHardOverride ? 0.80 : 0.88)));
+      maxAllowedIntensity = isHardOverride ? 'low' : 'moderate';
+      allowQualityWorkouts = false;
+    }
+    if (!reasonDe) {
+      reasonDe = `Dynamischer konservativer Modus aktiv (${trainingMode?.reasons.join('; ') ?? 'Recovery-Schutz'}): Umfang und Intensitaet werden fuer die neue Woche schonend begrenzt.`;
+    }
+  }
+
   const qualityReadiness = evaluateQualityWorkoutReadiness({
     phase: plannedWeek.phase,
     weekType: plannedWeek.weekType,
@@ -5749,6 +6921,7 @@ export interface EvaluateMarathonGoalReadinessInput {
   projectedMaxLongRunKm?: number | null;
   currentWeekNumber?: number;
   recentMissedSessionRatio?: number | null;
+  recovery?: CoachRecoveryContext | null;
 }
 
 export interface MarathonGoalReadinessAssessment {
@@ -5817,7 +6990,14 @@ export function evaluateMarathonGoalReadiness(
     projectedMaxLongRunKm = null,
     currentWeekNumber = 1,
     recentMissedSessionRatio = null,
+    recovery = null,
   } = input;
+
+  const recoveryBlocked =
+    Boolean(recovery?.safetyOverride.active) ||
+    recovery?.recommendedMaxIntensity === 'rest' ||
+    recovery?.recommendedMaxIntensity === 'low' ||
+    recovery?.confidence === 'limited';
 
   const avgKm = Math.max(0, Number(history.avgWeeklyRunKm4Weeks) || 0);
   const longestRun =
@@ -5965,8 +7145,10 @@ export function evaluateMarathonGoalReadiness(
   const strongAerobicPotential =
     vo2Max !== null && vo2Max >= expectedMinVo2ForGoal + 3 && (rhr === null || rhr <= 52);
 
-  // 3. Ausdauer- & Umfangsnachweis fuer 42,195 km in Zielpace
-  const provenMarathonEndurance = avgKm >= 42 && longestRun >= 24;
+  // 3. Ausdauer-, Kontinuitaets- & Umfangsnachweis fuer 42,195 km in Zielpace
+  //    (Phase 4.3.16: Ein 10-km-Test allein genuegt niemals – Long Runs, Umfang, Kontinuitaet & Recovery zaehlen mit!)
+  const hasSolidContinuity = (Number(history.runsLast28Days) || 0) >= 10;
+  const provenMarathonEndurance = avgKm >= 42 && longestRun >= 24 && hasSolidContinuity;
   const buildingMarathonEndurance = avgKm >= 28 && longestRun >= 16;
   const thinCurrentBase = avgKm < 24 || longestRun < 14;
   const projectedSufficient =
@@ -6009,10 +7191,12 @@ export function evaluateMarathonGoalReadiness(
     reasoningDe = `Das A-Ziel ${targetTimeFormatted} (${targetPaceFormatted}) ist auf Basis der aktuellen Datenlage kurzfristig nicht realistisch und wird ausdruecklich NICHT durch riskante Umfaenge oder Tempospruenge erzwungen. Empfehlung: ${bGoal.estimatedTimeRangeDe ? `Fokus auf das realistische B-Ziel (${bGoal.estimatedTimeRangeDe})` : 'Zunaechst Grundlagen ausbauen (B-Ziel noch nicht zuverlaessig bestimmbar)'} und gesund und erfolgreich finishen (C-Ziel).`;
   } else if (
     provenMarathonEndurance &&
+    projectedSufficient &&
     goodBasicSpeed &&
     fatigueSeverity === 'none' &&
     !hasComplaint &&
-    !highMissedRate
+    !highMissedRate &&
+    !recoveryBlocked
   ) {
     status = 'on_track';
     recommendation = 'keep';
@@ -6075,12 +7259,13 @@ export function evaluateMarathonGoalReadiness(
     reasoningDe = `${strengths.length > 0 ? `Positiv: ${strengths.join(' und ')}. ` : ''}${planProjectionNoteDe} Das A-Ziel bleibt als motivierendes Traumziel unter laufender Ueberpruefung bestehen (ohne Zeitversprechen); ${bGoal.estimatedTimeRangeDe ? `das B-Ziel (${bGoal.estimatedTimeRangeDe}) dient als realistischer Richtwert` : 'das B-Ziel ist ohne aktuelles 10-km- oder Halbmarathon-Ergebnis und weitere Trainingsentwicklung noch nicht zuverlaessig bestimmbar'} und das C-Ziel (gesund und erfolgreich finishen) bildet das Fundament.`;
   }
 
-  // Marathontempo-Einheiten (z. B. 5:22–5:32 min/km fuer 3:50:00) NUR freigeben, wenn Basis & Gesundheit passen!
+  // Marathontempo-Einheiten (z. B. 5:22–5:32 min/km fuer 3:50:00) NUR freigeben, wenn Basis, Gesundheit & Recovery passen!
   const allowMarathonPaceWorkouts =
     status !== 'currently_unrealistic' &&
     fatigueSeverity === 'none' &&
     !hasComplaint &&
     !highMissedRate &&
+    !recoveryBlocked &&
     (buildingMarathonEndurance || (currentWeekNumber >= 7 && avgKm >= 26));
 
   const marathonPaceRangeDe =
@@ -6134,6 +7319,12 @@ export interface BuildPreviewWeekSessionsInput {
   raceDate?: string | null;
   eventName?: string | null;
   includeStrengthSessions?: boolean;
+  /** Optionaler Recovery-Kontext (Phase 4.3.16: sperrt Marathonpace-Einheiten bei eingeschraenkter Recovery/Override). */
+  recovery?: CoachRecoveryContext | null;
+  /** Optionaler Trainingsmodus aus selectMarathonTrainingMode (Phase 4.3.17). */
+  trainingMode?: MarathonTrainingMode;
+  /** Nachweislich gute Trainingsvertraeglichkeit der Vorwochen (Phase 4.3.17: Voraussetzung fuer W17 MP-Finish). */
+  hasProvenLoadTolerance?: boolean;
 }
 
 export interface DeterministicPreviewDaySession {
@@ -6168,6 +7359,9 @@ export function buildDeterministicPreviewWeekSessions(
     raceDate,
     eventName,
     includeStrengthSessions = false,
+    recovery = null,
+    trainingMode,
+    hasProvenLoadTolerance = true,
   } = input;
 
   const dayDates: string[] = [];
@@ -6425,11 +7619,24 @@ export function buildDeterministicPreviewWeekSessions(
   if (otherRunIndices.length > 0) {
     const remKm = round1(Math.max(0, week.targetWeeklyKm - lrKm));
     if (is10kTestWeek && otherRunIndices.length === 2 && remKm >= 14.0) {
-      // Kontrollierter 10-km-Leistungstest exakt 10,0 km + uebriger lockerer Lauf (Rest)
+      // Kontrollierter 10-km-Leistungstest exakt 10,0 km + lockerer Montagslauf (max. 8,0 km, Phase 4.3.16)
       const testSlot = otherRunIndices.find((o) => o.t === 'tempo') ?? otherRunIndices[1];
       const easySlot = otherRunIndices.find((o) => o.idx !== testSlot.idx)!;
+      const monKm = round1(Math.min(8.0, Math.max(4.0, remKm - 10.0)));
       distByIdx.set(testSlot.idx, 10.0);
-      distByIdx.set(easySlot.idx, round1(remKm - 10.0));
+      distByIdx.set(easySlot.idx, monKm);
+    } else if (is10kTestWeek && otherRunIndices.length === 3 && remKm >= 18.0) {
+      // Phase 4.3.16: 10-km-Testwoche mit 4 Laeufen – Montagslauf auf max. 7,5 km begrenzen,
+      // Mittwoch exakt 10,0 km Test, Freitag sehr lockerer Erholungslauf (Rest), Di/Do/Sa Ruhetage!
+      const testSlot = otherRunIndices.find((o) => o.t === 'tempo') ?? otherRunIndices[1];
+      const monSlot = otherRunIndices[0];
+      const friSlot = otherRunIndices.find((o) => o.idx !== testSlot.idx && o.idx !== monSlot.idx)!;
+      const nonTestRem = round1(Math.max(8.0, remKm - 10.0));
+      const monKm = round1(Math.min(7.5, Math.max(4.0, nonTestRem - 4.0)));
+      const friKm = round1(Math.max(4.0, nonTestRem - monKm));
+      distByIdx.set(monSlot.idx, monKm);
+      distByIdx.set(testSlot.idx, 10.0);
+      distByIdx.set(friSlot.idx, friKm);
     } else {
       const mins = otherRunIndices.map(({ t }) => getMinRunDistanceKm(t, week.weekType));
       const minSum = round1(mins.reduce((a, b) => a + b, 0));
@@ -6504,6 +7711,42 @@ export function buildDeterministicPreviewWeekSessions(
     const isPostHmRecoveryLr =
       week.postDiagnosticRecovery === 'half_marathon_test' && wType === 'long_run';
     const isPeakLongRun = week.weekType === 'peak' && wType === 'long_run';
+    // Phase 4.3.16, 4.3.17 & 4.3.23: 1–2 integrierte Marathonpace-Einheiten (z. B. W13 & W15 im
+    // 19-Wo.-Block bzw. W14 & W16 im 20-Wo.-Block) innerhalb der bestehenden Mittwoch-Tempoeinheit
+    // (0 Zusatzkilometer, Long Runs bleiben ruhig, strikt gesperrt bei Safety-Override, conservative,
+    // insufficient oder max. Intensitaet < moderate; bei limited + moderate im performance-Modus
+    // als bedingte Richtplan-Einheit vorgesehen, deren Freigabe am Trainingstag live geprueft wird).
+    const recoveryAllowsMarathonPace =
+      trainingMode !== 'conservative' &&
+      (!recovery ||
+        (!recovery.safetyOverride.active &&
+          recovery.confidence !== 'insufficient' &&
+          (recovery.recommendedMaxIntensity === 'high' ||
+            (recovery.confidence === 'limited' &&
+              recovery.recommendedMaxIntensity === 'moderate'))));
+    const isMarathonPaceTargetWeek =
+      typeof week.includeMarathonPace === 'boolean'
+        ? week.includeMarathonPace
+        : week.weekNumber === 14 || week.weekNumber === 16;
+    const isIntegratedMarathonPaceSession =
+      profile.goalType === 'marathon' &&
+      isMarathonPaceTargetWeek &&
+      week.weekType === 'build' &&
+      week.allowQualityWorkouts === true &&
+      !isHmTestWeek &&
+      !is10kTestWeek &&
+      wType === 'tempo' &&
+      week.targetWeeklyKm >= 38.0 &&
+      typeof targetRacePaceSecPerKm === 'number' &&
+      Number.isFinite(targetRacePaceSecPerKm) &&
+      targetRacePaceSecPerKm > 0 &&
+      recoveryAllowsMarathonPace;
+    const marathonPaceBlockKm = isIntegratedMarathonPaceSession
+      ? round1(Math.max(3.0, km - 3.5))
+      : 0;
+    const marathonPaceRangeText = isIntegratedMarathonPaceSession
+      ? `${formatPaceRangeDe((targetRacePaceSecPerKm as number) - 5, (targetRacePaceSecPerKm as number) + 5)} (Marathonpace-Abschnitt)`
+      : null;
     const rec = reconcileWorkoutMath({
       workoutType: wType,
       targetDistanceKm: km,
@@ -6536,7 +7779,9 @@ export function buildDeterministicPreviewWeekSessions(
                 : 'Langer Dauerlauf',
       tempo: is10kTestSession
         ? 'Kontrollierter 10-km-Leistungstest'
-        : 'Kontrollierter Tempolauf (inkl. Ein-/Auslaufen)',
+        : isIntegratedMarathonPaceSession
+          ? 'Marathonpace-Einheit (integriert, inkl. Ein-/Auslaufen)'
+          : 'Kontrollierter Tempolauf (inkl. Ein-/Auslaufen)',
       intervals: 'Dosierte Intervalle (inkl. Ein-/Auslaufen)',
       strength: 'Krafttraining',
       cross_training: 'Alternativtraining',
@@ -6547,7 +7792,11 @@ export function buildDeterministicPreviewWeekSessions(
       easy_run: 'Grundlagenlauf',
       recovery_run: 'Erholungslauf',
       long_run: isHmTestSession ? 'Halbmarathon-Test' : 'Langer Lauf',
-      tempo: is10kTestSession ? '10-km-Test' : 'Tempolauf',
+      tempo: is10kTestSession
+        ? '10-km-Test'
+        : isIntegratedMarathonPaceSession
+          ? 'Marathonpace-Lauf'
+          : 'Tempolauf',
       intervals: 'Intervalle',
       strength: 'Krafttraining',
       cross_training: 'Cross-Training',
@@ -6564,14 +7813,23 @@ export function buildDeterministicPreviewWeekSessions(
 
     const note = is10kTestSession
       ? 'Kontrollierter 10-km-Test (vorher 10 Min. locker aufwärmen): Gleichmäßig nach Gefühl (RPE 7–8/10) ohne erfundene Zielpace – liefert die Basis für realistisches B-Ziel & Pace-Steuerung.'
-      : isHmTestSession
+      : isIntegratedMarathonPaceSession
+        ? `Integrierte Marathonpace-Einheit ohne Zusatzkilometer (bedingt): 2 km locker einlaufen, ca. ${formatKmDeNum(marathonPaceBlockKm)} km im Ziel-Marathontempo (~${formatPaceMinSec(targetRacePaceSecPerKm as number)} min/km, kontrolliert RPE 6/10), 1,5 km locker auslaufen. Freigabe erfolgt am Trainingstag anhand deiner aktuellen Recovery-Bewertung – nur bei guter Recovery durchführen (ohne Schmerzen, Krankheit oder erhöhte Ermüdung), sonst komplett als lockeren Grundlagenlauf laufen.`
+        : isHmTestSession
         ? 'Halbmarathon-Leistungstest (21,1 km) bei kontrollierter Intensität (RPE 6–7/10, kein All-out-Wettkampf): Ziel ist die realistische Einschätzung von Ausdauer und Leistungsfähigkeit. Erste Hälfte ruhig anlaufen, ab km 5 Verpflegung testen (Gel/Iso).'
         : isPostHmRecoveryLr
           ? `Adaptiver Langer Lauf 7 Tage nach dem 21,1-km-Halbmarathon-Test (Orientierungswert ${formatKmDeNum(rec.targetDistanceKm)} km, max. 50 % Wochenanteil, kein Pflichtlauf): Gute Erholung: max. 12–14 km locker · Moderate Ermüdung: 8–10 km sehr locker oder Ruhetag · Starke Ermüdung: Ruhetag · Schmerzen oder Beschwerden: Lauf vollständig auslassen. Keine Tempo-/Intervalleinheiten in dieser Woche.`
           : isPostHmRecoveryWeek && wType === 'easy_run'
             ? `Orientierungswert (${formatKmDeNum(rec.targetDistanceKm)} km sehr locker im Gesprächstempo) – bei Ermüdung flexibel verkürzen oder durch einen Ruhetag ersetzen; bei Schmerzen oder Beschwerden vollständig auslassen.`
             : isPeakLongRun
-            ? `Orientierungswert (${formatKmDeNum(rec.targetDistanceKm)} km) – nur bei guter tatsächlicher Belastungsverträglichkeit vollständig laufen; bei Ermüdung oder Beschwerden reduziert der Coach die Distanz automatisch. Ruhiges aerobes Tempo, Verpflegung & Trinken üben (ca. 45–60 g KH/Std.).`
+            ? typeof targetRacePaceSecPerKm === 'number' &&
+              targetRacePaceSecPerKm > 0 &&
+              profile.goalType === 'marathon' &&
+              recoveryAllowsMarathonPace &&
+              hasProvenLoadTolerance &&
+              rec.targetDistanceKm >= 24.0
+              ? `Orientierungswert (${formatKmDeNum(rec.targetDistanceKm)} km, Spitzenwoche): Ruhiges aerobes Tempo, Verpflegung & Trinken üben (ca. 45–60 g KH/Std.). Optional – nur bei nachweislich guter Trainingsverträglichkeit der Vorwochen und sehr guter Recovery (nicht erzwingen!): letzte 5 km kontrolliert im Marathon-Renntempo (~${formatPaceMinSec(targetRacePaceSecPerKm)} min/km, RPE 6/10); bei Ermüdung komplett locker laufen oder verkürzen.`
+              : `Orientierungswert (${formatKmDeNum(rec.targetDistanceKm)} km) – nur bei guter tatsächlicher Belastungsverträglichkeit vollständig laufen; bei Ermüdung oder Beschwerden reduziert der Coach die Distanz automatisch. Ruhiges aerobes Tempo, Verpflegung & Trinken üben (ca. 45–60 g KH/Std.).`
             : wType === 'tempo'
               ? '10 Min. locker einlaufen, Hauptteil kontrolliert zügig, 10 Min. locker auslaufen.'
               : wType === 'long_run'
@@ -6597,7 +7855,7 @@ export function buildDeterministicPreviewWeekSessions(
       intensity,
       targetDurationMin: rec.targetDurationMin,
       targetDistanceKm: rec.targetDistanceKm,
-      targetPaceRange: rec.targetPaceRange,
+      targetPaceRange: marathonPaceRangeText ?? rec.targetPaceRange,
       targetHrHint: is10kTestSession
         ? 'Gesprächstest: einzelne Wörter · RPE 7–8/10 – gleichmäßig nach Körpergefühl ohne geschätzte Zielzeit.'
         : isHmTestSession

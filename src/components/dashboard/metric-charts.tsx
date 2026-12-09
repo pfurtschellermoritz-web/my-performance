@@ -143,41 +143,51 @@ export function MetricBarChart({
           </View>
         </View>
       ) : (
-        <View style={styles.barsRow}>
-          {points.map((point) => {
-            const barColor = point.color ?? accentColor;
-            const ratio = (point.value - lower) / span;
-            const height = Math.max(12, Math.min(54, Math.round(ratio * 42 + 12)));
-            return (
-              <View key={point.key} style={styles.barCol}>
-                <Text
-                  style={[styles.barValue, point.isLatest && styles.barValueActive]}
-                  numberOfLines={1}>
-                  {point.displayValue ?? Math.round(point.value)}
-                </Text>
-                <View style={styles.barTrack}>
-                  <View
+        <View style={styles.barsContainer}>
+          <View style={styles.gridLines} pointerEvents="none">
+            <View style={styles.gridLine} />
+            <View style={styles.gridLine} />
+            <View style={styles.gridLine} />
+          </View>
+          <View style={styles.barsRow}>
+            {points.map((point) => {
+              const barColor = point.color ?? accentColor;
+              const ratio = (point.value - lower) / span;
+              const height = Math.max(12, Math.min(58, Math.round(ratio * 46 + 12)));
+              return (
+                <View key={point.key} style={styles.barCol}>
+                  <Text
                     style={[
-                      styles.barFill,
-                      {
-                        height,
-                        backgroundColor: barColor,
-                        opacity: point.isLatest ? 1 : 0.62,
-                      },
+                      styles.barValue,
+                      point.isLatest && [styles.barValueActive, { color: barColor }],
                     ]}
-                  />
+                    numberOfLines={1}>
+                    {point.displayValue ?? Math.round(point.value)}
+                  </Text>
+                  <View style={styles.barTrack}>
+                    <View
+                      style={[
+                        styles.barFill,
+                        {
+                          height,
+                          backgroundColor: barColor,
+                          opacity: point.isLatest ? 1 : 0.45,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.barLabel,
+                      point.isLatest && { color: FitnessColors.textPrimary, fontWeight: '700' },
+                    ]}
+                    numberOfLines={1}>
+                    {point.label}
+                  </Text>
                 </View>
-                <Text
-                  style={[
-                    styles.barLabel,
-                    point.isLatest && { color: barColor, fontWeight: '700' },
-                  ]}
-                  numberOfLines={1}>
-                  {point.label}
-                </Text>
-              </View>
-            );
-          })}
+              );
+            })}
+          </View>
         </View>
       )}
     </View>
@@ -415,6 +425,21 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: FitnessColors.textMuted,
   },
+  barsContainer: {
+    position: 'relative',
+  },
+  gridLines: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 20,
+    height: 58,
+    justifyContent: 'space-between',
+  },
+  gridLine: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+  },
   barsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -434,22 +459,22 @@ const styles = StyleSheet.create({
   },
   barValueActive: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '800',
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
   barTrack: {
     width: '100%',
-    maxWidth: 26,
-    height: 54,
-    borderRadius: 7,
-    backgroundColor: FitnessColors.surfaceElevated,
+    maxWidth: 24,
+    height: 58,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
   barFill: {
     width: '100%',
-    borderRadius: 7,
+    borderRadius: 6,
   },
   barLabel: {
     fontSize: 10,

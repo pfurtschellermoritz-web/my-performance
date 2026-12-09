@@ -363,6 +363,100 @@ test('Phase 10.10 Vorlaeufige Marathon-A-Ziel-Orientierung: Dauer klar als rechn
   );
 });
 
+test('Phase 4.3.18 extractEvaluatedRecoverySummary: uebernimmt nur echte evaluated-Antworten, ignoriert skipped/Fehler/fehlend', () => {
+  const valid = rc.extractEvaluatedRecoverySummary(
+    {
+      status: 'evaluated',
+      skipped: false,
+      reason: 'forced',
+      todayDateVienna: '2026-12-05',
+      planId: 'p1',
+      currentWeekId: 'w1',
+      currentWeekNumber: 1,
+      generatedNewWeekDetails: false,
+      updatedSessionCount: 0,
+      lateReconciledCount: 0,
+      triggerType: null,
+      adaptationStatus: 'none',
+      pendingAdaptation: null,
+      guardrailRejectedReasons: [],
+      geminiError: null,
+      recoveryContext: {
+        referenceDate: '2026-12-05',
+        score: 83,
+        status: 'good',
+        confidence: 'limited',
+        coveragePct: 45,
+        recommendedMaxIntensity: 'moderate',
+        safetyOverride: { active: false, maxRecommendedIntensity: null },
+        checkIn: { hasTodayCheckIn: false },
+        factors: { hrv: { latestMs: null, baselineStatus: 'unavailable' } },
+      },
+    },
+    '2026-12-05T17:05:00.000Z'
+  );
+  assert.ok(valid !== null);
+  assert.equal(valid.score, 83);
+  assert.equal(valid.coveragePct, 45);
+  assert.equal(valid.confidence, 'limited');
+  assert.equal(valid.referenceDate, '2026-12-05');
+
+  // skipped -> niemals faelschlich als aktuell markieren!
+  assert.equal(
+    rc.extractEvaluatedRecoverySummary({
+      status: 'skipped',
+      skipped: true,
+      reason: 'cooldown_active',
+      todayDateVienna: '2026-12-05',
+      planId: 'p1',
+      currentWeekId: 'w1',
+      currentWeekNumber: 1,
+      generatedNewWeekDetails: false,
+      updatedSessionCount: 0,
+      lateReconciledCount: 0,
+      triggerType: null,
+      adaptationStatus: 'none',
+      pendingAdaptation: null,
+      guardrailRejectedReasons: [],
+      geminiError: null,
+      recoveryContext: {
+        referenceDate: '2026-12-05',
+        score: 83,
+        status: 'good',
+        confidence: 'limited',
+        coveragePct: 45,
+        recommendedMaxIntensity: 'moderate',
+        safetyOverride: { active: false, maxRecommendedIntensity: null },
+      },
+    }),
+    null
+  );
+
+  // fehlender recoveryContext oder null (fehlgeschlagene Evaluierung) -> null
+  assert.equal(rc.extractEvaluatedRecoverySummary(null), null);
+  assert.equal(
+    rc.extractEvaluatedRecoverySummary({
+      status: 'evaluated',
+      skipped: false,
+      reason: 'forced',
+      todayDateVienna: '2026-12-05',
+      planId: 'p1',
+      currentWeekId: 'w1',
+      currentWeekNumber: 1,
+      generatedNewWeekDetails: false,
+      updatedSessionCount: 0,
+      lateReconciledCount: 0,
+      triggerType: null,
+      adaptationStatus: 'none',
+      pendingAdaptation: null,
+      guardrailRejectedReasons: [],
+      geminiError: null,
+      recoveryContext: null,
+    }),
+    null
+  );
+});
+
 async function runAll() {
   let passed = 0;
   let failed = 0;

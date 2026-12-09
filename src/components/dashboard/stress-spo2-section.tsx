@@ -20,9 +20,10 @@ interface StressSpo2SectionProps {
 export function StressSpo2Section({ stress, spo2 }: StressSpo2SectionProps) {
   return (
     <View style={styles.section}>
-      {/* 2. STRESS */}
+      {/* STRESS */}
       <DashboardCard
         title="Stress"
+        accentColor={FitnessColors.recoveryYellow}
         badgeText={stress.badgeText}
         badgeColor={
           stress.hasData ? FitnessColors.recoveryYellow : FitnessColors.textSecondary
@@ -52,21 +53,23 @@ export function StressSpo2Section({ stress, spo2 }: StressSpo2SectionProps) {
           </View>
         </View>
 
-        {/* 3 Detail-Kacheln: Durchschnitt, Letzter, Maximum */}
-        <View style={styles.triRow}>
-          <View style={styles.triTile}>
+        {/* Flache 3-Spalten-Leiste: Durchschnitt, Letzter, Maximum */}
+        <View style={styles.triStrip}>
+          <View style={styles.triCol}>
             <Text style={styles.triLabel}>DURCHSCHNITT</Text>
             <Text style={[styles.triValue, stress.avg === null && styles.mutedValue]}>
               {stress.avg !== null ? stress.avg : '—'}
             </Text>
           </View>
-          <View style={styles.triTile}>
+          <View style={styles.triSep} />
+          <View style={styles.triCol}>
             <Text style={styles.triLabel}>LETZTER WERT</Text>
             <Text style={[styles.triValue, stress.latest === null && styles.mutedValue]}>
               {stress.latest !== null ? stress.latest : '—'}
             </Text>
           </View>
-          <View style={styles.triTile}>
+          <View style={styles.triSep} />
+          <View style={styles.triCol}>
             <Text style={styles.triLabel}>MAXIMUM</Text>
             <Text style={[styles.triValue, stress.max === null && styles.mutedValue]}>
               {stress.max !== null ? stress.max : '—'}
@@ -103,9 +106,10 @@ export function StressSpo2Section({ stress, spo2 }: StressSpo2SectionProps) {
         />
       </DashboardCard>
 
-      {/* 3. SPO2 */}
+      {/* SPO2 */}
       <DashboardCard
         title="Blutsauerstoff (SpO2)"
+        accentColor={FitnessColors.trainingBlue}
         badgeText={spo2.badgeText}
         badgeColor={spo2.hasData ? FitnessColors.trainingBlue : FitnessColors.textSecondary}
         badgeBackground={
@@ -128,21 +132,23 @@ export function StressSpo2Section({ stress, spo2 }: StressSpo2SectionProps) {
           </View>
         </View>
 
-        {/* 3 Detail-Kacheln: Durchschnitt, Minimum, Letzter */}
-        <View style={styles.triRow}>
-          <View style={styles.triTile}>
+        {/* Flache 3-Spalten-Leiste: Durchschnitt, Minimum, Letzter */}
+        <View style={styles.triStrip}>
+          <View style={styles.triCol}>
             <Text style={styles.triLabel}>DURCHSCHNITT</Text>
             <Text style={[styles.triValue, spo2.avg === null && styles.mutedValue]}>
               {spo2.avg !== null ? `${spo2.avg.toFixed(1).replace('.', ',')}%` : '—'}
             </Text>
           </View>
-          <View style={styles.triTile}>
+          <View style={styles.triSep} />
+          <View style={styles.triCol}>
             <Text style={styles.triLabel}>MINIMUM</Text>
             <Text style={[styles.triValue, spo2.min === null && styles.mutedValue]}>
               {spo2.min !== null ? `${spo2.min}%` : '—'}
             </Text>
           </View>
-          <View style={styles.triTile}>
+          <View style={styles.triSep} />
+          <View style={styles.triCol}>
             <Text style={styles.triLabel}>LETZTER WERT</Text>
             <Text style={[styles.triValue, spo2.latest === null && styles.mutedValue]}>
               {spo2.latest !== null ? `${spo2.latest}%` : '—'}
@@ -182,7 +188,7 @@ export function StressSpo2Section({ stress, spo2 }: StressSpo2SectionProps) {
 
 const styles = StyleSheet.create({
   section: {
-    gap: FitnessSpacing.lg,
+    gap: FitnessSpacing.xl,
   },
   heroRow: {
     flexDirection: 'row',
@@ -191,7 +197,7 @@ const styles = StyleSheet.create({
     marginBottom: FitnessSpacing.md,
   },
   heroLeft: {
-    gap: 4,
+    gap: 3,
   },
   heroIconRow: {
     flexDirection: 'row',
@@ -199,10 +205,10 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   heroValue: {
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: '800',
     color: FitnessColors.textPrimary,
-    letterSpacing: -0.9,
+    letterSpacing: -1,
     fontVariant: ['tabular-nums'],
   },
   heroUnit: {
@@ -214,28 +220,32 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: FitnessColors.textSecondary,
   },
-  triRow: {
+  triStrip: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    backgroundColor: FitnessColors.surface,
+    borderRadius: FitnessRadius.lg,
+    paddingVertical: 11,
+    paddingHorizontal: 6,
   },
-  triTile: {
+  triCol: {
     flex: 1,
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
+    alignItems: 'center',
     gap: 3,
   },
+  triSep: {
+    width: 1,
+    height: 24,
+    backgroundColor: FitnessColors.border,
+  },
   triLabel: {
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '700',
     letterSpacing: 0.9,
     color: FitnessColors.textMuted,
   },
   triValue: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '800',
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],

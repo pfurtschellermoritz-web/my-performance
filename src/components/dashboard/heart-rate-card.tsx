@@ -8,35 +8,50 @@ import {
   FitnessSpacing,
 } from '@/constants/fitness-theme';
 import type { HeartRateViewData } from '@/data/dashboard-viewmodel';
+import type { HrvDataset } from '@/services/hrv-analytics';
 
 import { DashboardCard } from './dashboard-card';
+import { HrvSection } from './hrv-section';
 import { MetricBarChart, RangeGaugeBar } from './metric-charts';
 
 interface HeartRateCardProps {
   data: HeartRateViewData;
+  hrvDataset?: HrvDataset;
+  isDemoMode?: boolean;
+  hrvMigrationPending?: boolean;
+  onOpenHrvModal?: (mode?: 'daily' | 'measurements', dateIso?: string) => void;
 }
 
-export function HeartRateCard({ data }: HeartRateCardProps) {
+const EMPTY_HRV_DATASET: HrvDataset = { dailyEntries: [], measurements: [] };
+
+export function HeartRateCard({
+  data,
+  hrvDataset = EMPTY_HRV_DATASET,
+  isDemoMode = false,
+  hrvMigrationPending = false,
+  onOpenHrvModal,
+}: HeartRateCardProps) {
   return (
     <DashboardCard
-      title="Herzfrequenz"
+      title="Herzfrequenz & HRV"
+      accentColor={FitnessColors.heartCoral}
       badgeText={data.badgeText}
       badgeColor={data.hasData ? FitnessColors.heartCoral : FitnessColors.textSecondary}
       badgeBackground={
         data.hasData ? FitnessColors.heartCoralSoft : FitnessColors.surfaceElevated
       }>
-      {/* Primär-Kacheln: Ruhepuls & Tages-Ø */}
-      <View style={styles.primaryRow}>
-        <View style={styles.primaryTile}>
-          <View style={styles.tileHeader}>
+      {/* Zusammenhängende Hero-Kennzahlen: Ruhepuls & Tages-Ø */}
+      <View style={styles.heroRow}>
+        <View style={styles.heroCol}>
+          <View style={styles.labelRow}>
             <SymbolView
               name={{ ios: 'heart.fill', android: 'favorite', web: 'favorite' }}
-              size={13}
+              size={12}
               tintColor={
                 data.restingBpm !== null ? FitnessColors.heartCoral : FitnessColors.textMuted
               }
             />
-            <Text style={styles.tileLabel}>RUHEPULS</Text>
+            <Text style={styles.heroLabel}>RUHEPULS</Text>
           </View>
           <View style={styles.valueRow}>
             <Text style={[styles.bigValue, data.restingBpm === null && styles.mutedValue]}>
@@ -44,17 +59,23 @@ export function HeartRateCard({ data }: HeartRateCardProps) {
             </Text>
             {data.restingBpm !== null && <Text style={styles.unit}>bpm</Text>}
           </View>
-          <Text style={styles.tileSub}>{data.restingBaselineText}</Text>
+          <Text style={styles.heroSub}>{data.restingBaselineText}</Text>
         </View>
 
-        <View style={styles.primaryTile}>
-          <View style={styles.tileHeader}>
+        <View style={styles.verticalDivider} />
+
+        <View style={styles.heroCol}>
+          <View style={styles.labelRow}>
             <SymbolView
-              name={{ ios: 'waveform.path.ecg', android: 'monitor_heart', web: 'monitor_heart' }}
-              size={13}
+              name={{
+                ios: 'waveform.path.ecg',
+                android: 'monitor_heart',
+                web: 'monitor_heart',
+              }}
+              size={12}
               tintColor={data.avgBpm !== null ? FitnessColors.heartCoral : FitnessColors.textMuted}
             />
-            <Text style={styles.tileLabel}>DURCHSCHNITT</Text>
+            <Text style={styles.heroLabel}>DURCHSCHNITT</Text>
           </View>
           <View style={styles.valueRow}>
             <Text style={[styles.bigValue, data.avgBpm === null && styles.mutedValue]}>
@@ -62,31 +83,31 @@ export function HeartRateCard({ data }: HeartRateCardProps) {
             </Text>
             {data.avgBpm !== null && <Text style={styles.unit}>bpm</Text>}
           </View>
-          <Text style={styles.tileSub}>
+          <Text style={styles.heroSub}>
             {data.sampleCount > 0 ? `${data.sampleCount} Messpunkte` : 'Tagesdurchschnitt'}
           </Text>
         </View>
       </View>
 
-      {/* Min / Max Kacheln */}
-      <View style={styles.minMaxRow}>
-        <View style={styles.miniTile}>
-          <Text style={styles.miniLabel}>MINIMUM</Text>
-          <Text style={[styles.miniValue, data.minBpm === null && styles.mutedValue]}>
+      {/* Flache Min / Max / Spannweite Leiste */}
+      <View style={styles.inlineStatsRow}>
+        <View style={styles.inlineStat}>
+          <Text style={styles.inlineLabel}>MINIMUM</Text>
+          <Text style={[styles.inlineValue, data.minBpm === null && styles.mutedValue]}>
             {data.minBpm !== null ? `${data.minBpm} bpm` : '—'}
           </Text>
         </View>
-        <View style={styles.miniTile}>
-          <Text style={styles.miniLabel}>MAXIMUM</Text>
-          <Text style={[styles.miniValue, data.maxBpm === null && styles.mutedValue]}>
+        <View style={styles.inlineStat}>
+          <Text style={styles.inlineLabel}>MAXIMUM</Text>
+          <Text style={[styles.inlineValue, data.maxBpm === null && styles.mutedValue]}>
             {data.maxBpm !== null ? `${data.maxBpm} bpm` : '—'}
           </Text>
         </View>
-        <View style={styles.miniTile}>
-          <Text style={styles.miniLabel}>SPANNWEITE</Text>
+        <View style={styles.inlineStat}>
+          <Text style={styles.inlineLabel}>SPANNWEITE</Text>
           <Text
             style={[
-              styles.miniValue,
+              styles.inlineValue,
               (data.minBpm === null || data.maxBpm === null) && styles.mutedValue,
             ]}>
             {data.minBpm !== null && data.maxBpm !== null
@@ -96,7 +117,7 @@ export function HeartRateCard({ data }: HeartRateCardProps) {
         </View>
       </View>
 
-      {/* Visuelle Tages-Bandbreite (Min – Ø – Max) */}
+      {/* Visuelle Tages-Bandbreite */}
       {(data.minBpm !== null || data.avgBpm !== null || data.maxBpm !== null) && (
         <RangeGaugeBar
           min={data.minBpm}
@@ -111,21 +132,7 @@ export function HeartRateCard({ data }: HeartRateCardProps) {
         />
       )}
 
-      {/* HRV-Hinweis (ehrlich: nicht verfügbar, solange kein echter Wert in Supabase existiert) */}
-      <View style={styles.hrvRow}>
-        <View style={styles.hrvLeft}>
-          <Text style={styles.hrvLabel}>HRV (RMSSD)</Text>
-          <Text style={styles.hrvNote}>{data.hrv.note}</Text>
-        </View>
-        <View style={styles.hrvRight}>
-          <Text style={[styles.hrvValue, !data.hrv.available && styles.mutedValue]}>
-            {data.hrv.available ? `${data.hrv.valueText} ${data.hrv.unit}` : '—'}
-          </Text>
-          <Text style={styles.hrvBadge}>{data.hrv.badgeText}</Text>
-        </View>
-      </View>
-
-      {/* 7-Tage Ruhepuls Verlauf */}
+      {/* Verlaufsgrafiken im Vordergrund */}
       <MetricBarChart
         title={data.restingTrendTitle}
         subtitle={data.restingTrendSubtitle}
@@ -135,7 +142,6 @@ export function HeartRateCard({ data }: HeartRateCardProps) {
         emptyNote="Noch kein Ruhepuls-Verlauf vorhanden."
       />
 
-      {/* 7-Tage Ø-Herzfrequenz Verlauf */}
       <MetricBarChart
         title={data.avgTrendTitle}
         subtitle={data.avgTrendSubtitle}
@@ -144,47 +150,60 @@ export function HeartRateCard({ data }: HeartRateCardProps) {
         minScale={40}
         emptyNote="Noch kein Herzfrequenz-Verlauf vorhanden."
       />
+
+      {/* Echte HRV-Analyse inkl. Baseline, 7/30/90-Tage-Verlauf, Einzelmessungen & "HRV erfassen" */}
+      <HrvSection
+        dataset={hrvDataset}
+        isDemoMode={isDemoMode}
+        demoValueText={data.hrv.available ? data.hrv.valueText : undefined}
+        demoNote={data.hrv.note}
+        migrationPending={hrvMigrationPending}
+        onOpenModal={(mode, dateIso) => onOpenHrvModal?.(mode, dateIso)}
+      />
     </DashboardCard>
   );
 }
 
 const styles = StyleSheet.create({
-  primaryRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  primaryTile: {
-    flex: 1,
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 4,
-  },
-  tileHeader: {
+  heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    backgroundColor: FitnessColors.surface,
+    borderRadius: FitnessRadius.lg,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
   },
-  tileLabel: {
-    fontSize: 10,
+  heroCol: {
+    flex: 1,
+    gap: 3,
+  },
+  verticalDivider: {
+    width: 1,
+    height: 48,
+    backgroundColor: FitnessColors.border,
+    marginHorizontal: 12,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  heroLabel: {
+    fontSize: 9,
     fontWeight: '700',
-    letterSpacing: 1,
+    letterSpacing: 1.1,
     color: FitnessColors.textMuted,
   },
   valueRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 4,
-    marginTop: 2,
   },
   bigValue: {
-    fontSize: 30,
+    fontSize: 34,
     fontWeight: '800',
     color: FitnessColors.textPrimary,
-    letterSpacing: -0.8,
+    letterSpacing: -1,
     fontVariant: ['tabular-nums'],
   },
   mutedValue: {
@@ -195,47 +214,40 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: FitnessColors.textSecondary,
   },
-  tileSub: {
+  heroSub: {
     fontSize: 11,
-    color: FitnessColors.textMuted,
+    color: FitnessColors.textSecondary,
   },
-  minMaxRow: {
+  inlineStatsRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
+    justifyContent: 'space-between',
+    marginTop: FitnessSpacing.md,
+    paddingHorizontal: 4,
   },
-  miniTile: {
+  inlineStat: {
     flex: 1,
-    backgroundColor: FitnessColors.surfaceElevated,
-    borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    gap: 3,
+    gap: 2,
   },
-  miniLabel: {
+  inlineLabel: {
     fontSize: 9,
     fontWeight: '700',
     letterSpacing: 0.9,
     color: FitnessColors.textMuted,
   },
-  miniValue: {
+  inlineValue: {
     fontSize: 14,
     fontWeight: '700',
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
   hrvRow: {
-    marginTop: FitnessSpacing.md,
+    marginTop: FitnessSpacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    backgroundColor: FitnessColors.surfaceElevated,
+    backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.md,
-    borderWidth: 1,
-    borderColor: FitnessColors.border,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
@@ -243,28 +255,35 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+  hrvTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   hrvLabel: {
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1,
     color: FitnessColors.textSecondary,
   },
+  hrvBadgePill: {
+    backgroundColor: FitnessColors.surfaceSubtle,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: FitnessRadius.pill,
+  },
   hrvNote: {
     fontSize: 11,
     color: FitnessColors.textMuted,
   },
-  hrvRight: {
-    alignItems: 'flex-end',
-    gap: 2,
-  },
   hrvValue: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: FitnessColors.recoveryGreen,
     fontVariant: ['tabular-nums'],
   },
   hrvBadge: {
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '700',
     letterSpacing: 0.8,
     color: FitnessColors.textMuted,

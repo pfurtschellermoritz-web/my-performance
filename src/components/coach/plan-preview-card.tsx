@@ -28,6 +28,7 @@ import {
   getWorkoutCategoryDe,
   isMarathonRaceSession,
   isProvisionalRacePaceDe,
+  sanitizeTrainingEffortHint,
   type CoachIntensity,
   type CoachWeekType,
   type GenerateCoachResponse,
@@ -181,9 +182,12 @@ function PreviewDaySessionCard({
         </Text>
       ) : null}
 
-      {session.target_hr_hint ? (
-        <Text style={styles.dayEffortText}>{session.target_hr_hint}</Text>
-      ) : null}
+      {(() => {
+        const displayEffortHint = sanitizeTrainingEffortHint(session.target_hr_hint);
+        return displayEffortHint ? (
+          <Text style={styles.dayEffortText}>{displayEffortHint}</Text>
+        ) : null;
+      })()}
 
       {session.notes ? <Text style={styles.dayNoteText}>{session.notes}</Text> : null}
     </View>

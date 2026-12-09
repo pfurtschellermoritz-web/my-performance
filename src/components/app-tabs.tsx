@@ -27,7 +27,7 @@ export default function AppTabs() {
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="recovery">
-        <NativeTabs.Trigger.Label>Recovery</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Health</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
           sf={{ default: 'heart.circle', selected: 'heart.circle.fill' }}
           md="favorite"
@@ -39,20 +39,17 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Icon sf="figure.run" md="directions_run" />
       </NativeTabs.Trigger>
 
+      <NativeTabs.Trigger name="stats">
+        <NativeTabs.Trigger.Label>Statistiken</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: 'chart.xyaxis.line', selected: 'chart.xyaxis.line' }}
+          md="bar_chart"
+        />
+      </NativeTabs.Trigger>
+
       <NativeTabs.Trigger name="coach">
         <NativeTabs.Trigger.Label>KI-Laufcoach</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="sparkles" md="auto_awesome" />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="assistant">
-        <NativeTabs.Trigger.Label>Assistent</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          sf={{
-            default: 'bubble.left.and.bubble.right',
-            selected: 'bubble.left.and.bubble.right.fill',
-          }}
-          md="chat"
-        />
       </NativeTabs.Trigger>
     </NativeTabs>
   );

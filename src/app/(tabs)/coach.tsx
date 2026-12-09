@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AdaptationProposalCard } from '@/components/coach/adaptation-proposal-card';
 import { CoachProfileEditor } from '@/components/coach/coach-profile-editor';
+import { CoachRecoveryCard } from '@/components/coach/coach-recovery-card';
 import { CurrentWeekCard } from '@/components/coach/current-week-card';
 import { MarathonBlockOverview } from '@/components/coach/marathon-block-overview';
 import { PlanGeneratorCard } from '@/components/coach/plan-generator-card';
@@ -26,25 +27,28 @@ import {
   FitnessSpacing,
 } from '@/constants/fitness-theme';
 import { useAuth } from '@/context/auth-context';
+import { useRecoveryData } from '@/context/recovery-data-context';
 import { useSync } from '@/context/sync-context';
+import { buildCoachRecoveryOverviewData } from '@/data/coach-recovery-viewmodel';
 import { fetchRecentDailyHealthMetrics } from '@/services/daily-health-metrics';
 import {
   acceptPlanAdaptation,
   evaluateAdaptiveTrainingPlan,
+  extractEvaluatedRecoverySummary,
   fetchActiveAdaptivePlan,
   fetchLatestRunningCoachRecommendations,
   fetchRunningCoachProfile,
   formatIsoDateDe,
-  formatShortDateDe,
+  formatIsoTimestampToViennaDate,
   formatTargetTimeSec,
   generateRunningCoachRecommendations,
   getExperienceLabel,
   getGoalLabel,
   getIntensityLabel,
   getUnavailableMetricLabel,
-  isRecommendationFromToday,
   markSessionManualCompleted,
   rejectPlanAdaptation,
+  resolveCoachDailyCardData,
   saveRunningCoachProfile,
   undoSessionManualCompletion,
   type ActiveAdaptivePlanBundle,
@@ -52,6 +56,7 @@ import {
   type CoachIntensity,
   type CoachPlanScope,
   type DailyRecommendationWorkout,
+  type EvaluatedRecoverySummary,
   type GenerateCoachResponse,
   type RunningCoachProfileInput,
   type RunningCoachProfileRow,
@@ -135,6 +140,14 @@ export default function CoachScreen() {
     isAmazfitSyncing,
     triggerAmazfitSync,
   } = useSync();
+  const {
+    viewModel: recoveryViewModel,
+    dataRevision: recoveryDataRevision,
+    hasLoadedOnce: hasRecoveryLoadedOnce,
+    isInitialLoading: isRecoveryInitialLoading,
+    errorMessage: recoveryErrorMessage,
+    refreshRecoveryData,
+  } = useRecoveryData();
   const userId = session && !isDemoMode ? user?.id ?? null : null;
 
   const [profile, setProfile] = useState<RunningCoachProfileRow | null>(null);
@@ -153,11 +166,18 @@ export default function CoachScreen() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isActivatingPreview, setIsActivatingPreview] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [lastEvaluatedRecoverySummary, setLastEvaluatedRecoverySummary] =
+    useState<EvaluatedRecoverySummary | null>(null);
   const [isResolvingAdaptation, setIsResolvingAdaptation] = useState(false);
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [planPreview, setPlanPreview] = useState<{
     response: GenerateCoachResponse;
-    requestOptions: { planScope: CoachPlanScope; totalWeeks?: number; eventName?: string };
+    requestOptions: {
+      planScope: CoachPlanScope;
+      totalWeeks?: number;
+      skipInitialPartialWeek?: boolean;
+      eventName?: string;
+    };
   } | null>(null);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -170,13 +190,17 @@ export default function CoachScreen() {
     adaptivePlan: EMPTY_PLAN_BUNDLE,
     latestHealthDate: null as string | null,
     syncRevision: 0,
+    recoveryDataRevision: 0,
   });
 
-  latestStateRef.current = {
-    adaptivePlan,
-    latestHealthDate,
-    syncRevision,
-  };
+  useEffect(() => {
+    latestStateRef.current = {
+      adaptivePlan,
+      latestHealthDate,
+      syncRevision,
+      recoveryDataRevision,
+    };
+  }, [adaptivePlan, latestHealthDate, syncRevision, recoveryDataRevision]);
 
   const loadCoachData = useCallback(
     async (
@@ -276,6 +300,7 @@ export default function CoachScreen() {
           ? opts.healthDateOverride
           : latestStateRef.current.latestHealthDate;
       const effectiveSyncRev = latestStateRef.current.syncRevision;
+      const effectiveRecoveryRev = latestStateRef.current.recoveryDataRevision;
 
       const plan = targetBundle.plan;
       if (!plan) return;
@@ -286,14 +311,20 @@ export default function CoachScreen() {
       );
       const hasNewerHealth =
         Boolean(effectiveHealthDate) && effectiveHealthDate !== plan.last_evaluated_health_date;
-      const signature = `${plan.id}|${effectiveSyncRev}|${effectiveHealthDate ?? ''}|${todayIso}|${needsNewWeekDetails ? '1' : '0'}`;
+      const signature = `${plan.id}|${effectiveSyncRev}|${effectiveRecoveryRev}|${effectiveHealthDate ?? ''}|${todayIso}|${needsNewWeekDetails ? '1' : '0'}`;
 
       if (!opts?.force && lastAutoEvalSignatureRef.current === signature) {
         return;
       }
 
-      if (!opts?.force && !needsNewWeekDetails && !hasNewerHealth && effectiveSyncRev === 0) {
-        const lastEvalDate = plan.last_evaluated_at ? plan.last_evaluated_at.slice(0, 10) : null;
+      if (
+        !opts?.force &&
+        !needsNewWeekDetails &&
+        !hasNewerHealth &&
+        effectiveSyncRev === 0 &&
+        effectiveRecoveryRev === 0
+      ) {
+        const lastEvalDate = formatIsoTimestampToViennaDate(plan.last_evaluated_at);
         if (lastEvalDate === todayIso && plan.last_evaluated_at) {
           lastAutoEvalSignatureRef.current = signature;
           return;
@@ -327,10 +358,18 @@ export default function CoachScreen() {
           return;
         }
 
+        // Phase 4.3.18: Serverseitig bestaetigten Recovery-Kontext nur bei echter erfolgreicher
+        // Evaluierung uebernehmen (niemals bei skipped, Fehler oder fehlendem recoveryContext).
+        const evaluatedRecovery = extractEvaluatedRecoverySummary(evalRes);
+        if (evaluatedRecovery) {
+          setLastEvaluatedRecoverySummary(evaluatedRecovery);
+        }
+
         const hasVisibleChanges =
           evalRes.updatedSessionCount > 0 ||
           evalRes.generatedNewWeekDetails ||
           evalRes.adaptationStatus === 'created' ||
+          Boolean(evalRes.expiredStaleAdaptation) ||
           evalRes.lateReconciledCount > 0;
 
         if (hasVisibleChanges) {
@@ -431,6 +470,10 @@ export default function CoachScreen() {
             allowExtendedStravaLookback: false,
           });
           if (evalRes && evalRes.status !== 'already_running') {
+            const evaluatedRecovery = extractEvaluatedRecoverySummary(evalRes);
+            if (evaluatedRecovery) {
+              setLastEvaluatedRecoverySummary(evaluatedRecovery);
+            }
             await saveCoachEvaluatedAmazfitKey(userId, bundle.plan.id, markerKey);
             await loadCoachData('silent');
             if (evalRes.adaptationStatus === 'created') {
@@ -471,6 +514,7 @@ export default function CoachScreen() {
     planScope: CoachPlanScope;
     totalWeeks?: number;
     mode?: CoachGenerateMode;
+    skipInitialPartialWeek?: boolean;
     eventName?: string;
   }) => {
     if (!userId) return;
@@ -486,6 +530,7 @@ export default function CoachScreen() {
           requestOptions: {
             planScope: options.planScope,
             totalWeeks: options.totalWeeks,
+            skipInitialPartialWeek: options.skipInitialPartialWeek,
             eventName: options.eventName,
           },
         });
@@ -642,6 +687,28 @@ export default function CoachScreen() {
 
   const currentWeekRunKm = useMemo(() => computeLast7DaysRunKm(recentRuns), [recentRuns]);
   const dataContext = dailyRec?.data_context_summary ?? weeklyRec?.data_context_summary ?? null;
+
+  const coachRecoveryOverview = useMemo(
+    () =>
+      buildCoachRecoveryOverviewData({
+        viewModel: recoveryViewModel,
+        isLoading: isRecoveryInitialLoading && !hasRecoveryLoadedOnce,
+        errorMessage: recoveryErrorMessage,
+        isDemoMode: !session || isDemoMode,
+        latestDataContextSummary: dataContext,
+        lastEvaluatedRecoverySummary,
+      }),
+    [
+      recoveryViewModel,
+      isRecoveryInitialLoading,
+      hasRecoveryLoadedOnce,
+      recoveryErrorMessage,
+      session,
+      isDemoMode,
+      dataContext,
+      lastEvaluatedRecoverySummary,
+    ]
+  );
   const lastGeneratedAt =
     adaptivePlan.plan?.created_at ?? dailyRec?.updated_at ?? weeklyRec?.updated_at ?? null;
   const todayIso = getTodayIsoVienna();
@@ -850,6 +917,15 @@ export default function CoachScreen() {
               />
             )}
 
+            {/* A2) KOMPAKTE RECOVERY-ÜBERSICHT (aus gemeinsamem RecoveryDataProvider, keine doppelte Berechnung) */}
+            <CoachRecoveryCard
+              data={coachRecoveryOverview}
+              onOpenRecovery={() => router.navigate('/recovery')}
+              onRetry={() => {
+                void refreshRecoveryData('refresh', { force: true });
+              }}
+            />
+
             {/* B) OFFENER KI-ANPASSUNGSVORSCHLAG (nur nach ausdrücklicher Bestätigung aktiv) */}
             {adaptivePlan.pendingAdaptation && (
               <AdaptationProposalCard
@@ -898,96 +974,102 @@ export default function CoachScreen() {
                 />
               )}
 
-            {/* E) HEUTIGE TRAININGSEMPFEHLUNG */}
-            {dailyWorkout && dailyRec ? (
-              <DashboardCard
-                title={
-                  isRecommendationFromToday(dailyRec.recommendation_date)
-                    ? 'Heutige Trainingsempfehlung'
-                    : `Empfehlung vom ${formatShortDateDe(dailyRec.recommendation_date)}`
-                }
-                badgeText={getIntensityLabel(dailyWorkout.intensity).toUpperCase()}
-                badgeColor={getIntensityColors(dailyWorkout.intensity).color}
-                badgeBackground={getIntensityColors(dailyWorkout.intensity).bg}
-                style={styles.dailyCardBorder}>
-                <View style={styles.dailyTopMeta}>
-                  <View style={styles.workoutTypePill}>
-                    <Text style={styles.workoutTypeText}>{dailyWorkout.workoutTypeLabel}</Text>
-                  </View>
-                </View>
-
-                <Text style={styles.dailyTitle}>{dailyWorkout.title}</Text>
-                <Text style={styles.bodyText}>{dailyWorkout.summary}</Text>
-
-                <View style={styles.dailyMetricsRow}>
-                  {dailyWorkout.workoutType === 'rest' ? (
-                    <View style={styles.dailyMetricTile}>
-                      <Text style={styles.tileLabel}>EMPFEHLUNG</Text>
-                      <Text style={styles.dailyMetricValue}>Ruhetag / Regeneration</Text>
+            {/* E) HEUTIGE TRAININGSEMPFEHLUNG (bevorzugt aus aktivem Plan, kein Widerspruch zu Altdaten) */}
+            {(() => {
+              const resolvedDaily = resolveCoachDailyCardData({
+                todayIso: getTodayIsoVienna(),
+                adaptivePlan,
+                legacyDailyRec: dailyRec,
+              });
+              if (!resolvedDaily) {
+                return (
+                  <DashboardCard
+                    title="Heutige Trainingsempfehlung"
+                    badgeText="BEREIT"
+                    badgeColor={FitnessColors.coachViolet}
+                    badgeBackground={FitnessColors.coachVioletSoft}>
+                    <Text style={styles.bodyText}>
+                      Du hast noch keinen KI-Trainingsplan erstellt. Wähle oben zwischen einem
+                      7-Tage-Plan oder einem mehrwöchigen Marathon-Plan (12–20 Wochen), um deine
+                      persönliche Planung aus deinen echten Strava- und Amazfit-Daten zu starten.
+                    </Text>
+                  </DashboardCard>
+                );
+              }
+              return (
+                <DashboardCard
+                  title={resolvedDaily.cardTitle}
+                  badgeText={getIntensityLabel(resolvedDaily.intensity).toUpperCase()}
+                  badgeColor={getIntensityColors(resolvedDaily.intensity).color}
+                  badgeBackground={getIntensityColors(resolvedDaily.intensity).bg}
+                  style={styles.dailyCardBorder}>
+                  <View style={styles.dailyTopMeta}>
+                    <View style={styles.workoutTypePill}>
+                      <Text style={styles.workoutTypeText}>{resolvedDaily.workoutTypeLabel}</Text>
                     </View>
-                  ) : (
-                    <>
+                  </View>
+
+                  <Text style={styles.dailyTitle}>{resolvedDaily.title}</Text>
+                  <Text style={styles.bodyText}>{resolvedDaily.summary}</Text>
+
+                  <View style={styles.dailyMetricsRow}>
+                    {resolvedDaily.workoutType === 'rest' ? (
                       <View style={styles.dailyMetricTile}>
-                        <Text style={styles.tileLabel}>DAUER</Text>
-                        <Text style={styles.dailyMetricValue}>
-                          {dailyWorkout.targetDurationMin > 0
-                            ? `${dailyWorkout.targetDurationMin} Min.`
-                            : '–'}
-                        </Text>
+                        <Text style={styles.tileLabel}>EMPFEHLUNG</Text>
+                        <Text style={styles.dailyMetricValue}>Ruhetag / Regeneration</Text>
                       </View>
-                      {dailyWorkout.workoutType !== 'strength' && (
+                    ) : (
+                      <>
                         <View style={styles.dailyMetricTile}>
-                          <Text style={styles.tileLabel}>DISTANZ</Text>
+                          <Text style={styles.tileLabel}>DAUER</Text>
                           <Text style={styles.dailyMetricValue}>
-                            {dailyWorkout.targetDistanceKm > 0
-                              ? formatKmDe(dailyWorkout.targetDistanceKm)
+                            {resolvedDaily.targetDurationMin > 0
+                              ? `${resolvedDaily.targetDurationMin} Min.`
                               : '–'}
                           </Text>
                         </View>
-                      )}
-                    </>
+                        {resolvedDaily.workoutType !== 'strength' && (
+                          <View style={styles.dailyMetricTile}>
+                            <Text style={styles.tileLabel}>DISTANZ</Text>
+                            <Text style={styles.dailyMetricValue}>
+                              {resolvedDaily.targetDistanceKm > 0
+                                ? formatKmDe(resolvedDaily.targetDistanceKm)
+                                : '–'}
+                            </Text>
+                          </View>
+                        )}
+                      </>
+                    )}
+
+                    <View style={styles.dailyMetricTile}>
+                      <Text style={styles.tileLabel}>ZIELPACE</Text>
+                      <Text style={styles.dailyMetricValueSmall} numberOfLines={2}>
+                        {resolvedDaily.targetPaceRange || '–'}
+                      </Text>
+                    </View>
+
+                    <View style={styles.dailyMetricTile}>
+                      <Text style={styles.tileLabel}>BELASTUNG / HF</Text>
+                      <Text style={styles.dailyMetricValueSmall} numberOfLines={2}>
+                        {resolvedDaily.targetHrHint || '–'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {resolvedDaily.reasoning.length > 0 && (
+                    <View style={styles.reasoningBlock}>
+                      <Text style={styles.subHeader}>BEGRÜNDUNG ANHAND DEINER DATEN</Text>
+                      {resolvedDaily.reasoning.map((reason, idx) => (
+                        <View key={idx} style={styles.reasonRow}>
+                          <View style={styles.reasonDot} />
+                          <Text style={styles.reasonText}>{reason}</Text>
+                        </View>
+                      ))}
+                    </View>
                   )}
-
-                  <View style={styles.dailyMetricTile}>
-                    <Text style={styles.tileLabel}>ZIELPACE</Text>
-                    <Text style={styles.dailyMetricValueSmall} numberOfLines={2}>
-                      {dailyWorkout.targetPaceRange || '–'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.dailyMetricTile}>
-                    <Text style={styles.tileLabel}>BELASTUNG / HF</Text>
-                    <Text style={styles.dailyMetricValueSmall} numberOfLines={2}>
-                      {dailyWorkout.targetHrHint || '–'}
-                    </Text>
-                  </View>
-                </View>
-
-                {dailyWorkout.reasoning.length > 0 && (
-                  <View style={styles.reasoningBlock}>
-                    <Text style={styles.subHeader}>BEGRÜNDUNG ANHAND DEINER DATEN</Text>
-                    {dailyWorkout.reasoning.map((reason, idx) => (
-                      <View key={idx} style={styles.reasonRow}>
-                        <View style={styles.reasonDot} />
-                        <Text style={styles.reasonText}>{reason}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </DashboardCard>
-            ) : (
-              <DashboardCard
-                title="Heutige Trainingsempfehlung"
-                badgeText="BEREIT"
-                badgeColor={FitnessColors.coachViolet}
-                badgeBackground={FitnessColors.coachVioletSoft}>
-                <Text style={styles.bodyText}>
-                  Du hast noch keinen KI-Trainingsplan erstellt. Wähle oben zwischen einem
-                  7-Tage-Plan oder einem mehrwöchigen Marathon-Plan (12–20 Wochen), um deine
-                  persönliche Planung aus deinen echten Strava- und Amazfit-Daten zu starten.
-                </Text>
-              </DashboardCard>
-            )}
+                </DashboardCard>
+              );
+            })()}
 
             {/* F) AKTUELLE TRAININGSWOCHE (adaptiv aus training_plan_sessions oder Fallback 7-Tage) */}
             <CurrentWeekCard

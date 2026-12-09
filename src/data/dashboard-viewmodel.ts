@@ -8,6 +8,7 @@ import {
   type HeartRateZone,
   type SleepPhase,
 } from '@/data/mock-dashboard';
+import type { RecoveryHeroViewData } from '@/data/recovery-viewmodel';
 import {
   filterAmazfitHealthRows,
   type DailyHealthMetricRow,
@@ -45,6 +46,13 @@ export interface PeriodSummaryViewData {
   averages: { label: string; value: string; unit?: string }[];
 }
 
+export interface RecoveryMetricTile {
+  label: string;
+  value: string;
+  unit?: string;
+  accentColor?: string;
+}
+
 export interface RecoveryViewData {
   score: number | null;
   ringLabel: string;
@@ -56,6 +64,7 @@ export interface RecoveryViewData {
   summary: string;
   pillLabel: string;
   pillValue: string;
+  metrics: RecoveryMetricTile[];
   trendTitle: string;
   trendSubtitle: string;
   trendPoints: ChartDataPoint[];
@@ -213,12 +222,35 @@ export interface RecentDaySummary {
   stepsText: string;
 }
 
+export interface TopRingsViewData {
+  sleepScore: number | null;
+  recoveryScore: number | null;
+  trainingLoad: number | null;
+}
+
+export interface DailyOverviewViewData {
+  sleepDuration: string;
+  restingHr: string;
+  steps: string;
+  coachHint: string | null;
+}
+
+export interface HeaderOverviewItem {
+  label: string;
+  value: string;
+  unit?: string;
+  accentColor?: string;
+}
+
 export interface DashboardViewModel {
   mode: DataMode;
   timeRange: DashboardTimeRange;
   counts: { days7: number; days30: number };
   dataSourceLabel: string;
   syncSubtitle: string;
+  topRings: TopRingsViewData;
+  dailyOverview: DailyOverviewViewData;
+  headerOverview: HeaderOverviewItem[];
   periodSummary: PeriodSummaryViewData;
   recovery: RecoveryViewData;
   sleep: SleepViewData;
@@ -376,6 +408,23 @@ export function buildDemoDashboardViewModel(
     counts: { days7: 7, days30: 7 },
     dataSourceLabel: 'DEMO-DATEN',
     syncSubtitle: 'Beispieldaten – melde dich an, um deine Amazfit Balance 2 anzuzeigen',
+    topRings: {
+      sleepScore: DASHBOARD_DATA.sleep.qualityScore,
+      recoveryScore: DASHBOARD_DATA.recovery.score,
+      trainingLoad: 78,
+    },
+    dailyOverview: {
+      sleepDuration: DASHBOARD_DATA.sleep.durationShort,
+      restingHr: `${DASHBOARD_DATA.vitals.restingHeartRate.value} bpm`,
+      steps: '11.420',
+      coachHint: DASHBOARD_DATA.recommendation.title,
+    },
+    headerOverview: [
+      { label: 'SCHLAF', value: DASHBOARD_DATA.sleep.durationShort, accentColor: FitnessColors.sleepRem },
+      { label: 'RUHEPULS', value: String(DASHBOARD_DATA.vitals.restingHeartRate.value), unit: 'bpm', accentColor: FitnessColors.heartCoral },
+      { label: 'LOAD', value: '78', accentColor: FitnessColors.trainingBlue },
+      { label: 'SCHRITTE', value: '11,4k', accentColor: FitnessColors.recoveryGreen },
+    ],
     periodSummary: {
       range: timeRange,
       title: timeRange === '30d' ? '30-Tage-Auswertung (Demo)' : '7-Tage-Überblick (Demo)',
@@ -401,6 +450,12 @@ export function buildDemoDashboardViewModel(
       summary: DASHBOARD_DATA.recovery.summary,
       pillLabel: 'EMPFOHLENE BELASTUNG',
       pillValue: DASHBOARD_DATA.recovery.strainTarget,
+      metrics: [
+        { label: 'SCHLAF-SCORE', value: `${DASHBOARD_DATA.sleep.qualityScore}`, unit: '%', accentColor: FitnessColors.sleepRem },
+        { label: 'SCHLAFDAUER', value: DASHBOARD_DATA.sleep.durationShort, accentColor: FitnessColors.sleepDeep },
+        { label: 'RUHEPULS', value: String(DASHBOARD_DATA.vitals.restingHeartRate.value), unit: 'bpm', accentColor: FitnessColors.heartCoral },
+        { label: 'TRAINING LOAD', value: '78', accentColor: FitnessColors.trainingBlue },
+      ],
       trendTitle: '7-TAGE-VERLAUF (DEMO)',
       trendSubtitle: 'Ø 72 %',
       trendPoints: demoRecoveryPoints,
@@ -662,7 +717,8 @@ export function buildLiveDashboardViewModel(
   allRowsDescending: DailyHealthMetricRow[],
   timeRange: DashboardTimeRange = 'today',
   stravaContext?: LiveStravaContext,
-  coachDaily?: RunningCoachRecommendationRow<DailyRecommendationWorkout> | null
+  coachDaily?: RunningCoachRecommendationRow<DailyRecommendationWorkout> | null,
+  recoveryHero?: RecoveryHeroViewData | null
 ): DashboardViewModel {
   // Echte Amazfit-/Gesundheitszeilen strikt von reinen Strava-only-Zeilen trennen,
   // damit ein Strava-Sync vor dem Uhr-Upload niemals Schlaf-, Puls- oder Stressdaten verdraengt.
@@ -717,6 +773,23 @@ export function buildLiveDashboardViewModel(
       counts,
       dataSourceLabel: 'ECHTE DATEN · LEER',
       syncSubtitle: 'Noch keine Tageswerte in daily_health_metrics vorhanden',
+      topRings: {
+        sleepScore: null,
+        recoveryScore: null,
+        trainingLoad: null,
+      },
+      dailyOverview: {
+        sleepDuration: '—',
+        restingHr: '—',
+        steps: '—',
+        coachHint: coachDaily?.workout_json?.title ?? null,
+      },
+      headerOverview: [
+        { label: 'SCHLAF', value: '—' },
+        { label: 'RUHEPULS', value: '—' },
+        { label: 'LOAD', value: '—' },
+        { label: 'SCHRITTE', value: '—' },
+      ],
       periodSummary: {
         range: timeRange,
         title: timeRange === '30d' ? '30-Tage-Auswertung' : '7-Tage-Verlauf',
@@ -728,17 +801,35 @@ export function buildLiveDashboardViewModel(
         averages: [],
       },
       recovery: {
-        score: null,
+        score: recoveryHero?.score ?? null,
         ringLabel: 'RECOVERY',
-        ringStatusText: 'IN ARBEIT',
-        badgeText: 'NOCH NICHT AKTIV',
-        badgeColor: FitnessColors.textSecondary,
-        badgeBackground: FitnessColors.surfaceElevated,
-        headline: 'Noch keine Daten synchronisiert',
+        ringStatusText: recoveryHero?.zoneLabel ?? 'DATENBASIS UNZUREICHEND',
+        badgeText:
+          recoveryHero?.score != null
+            ? recoveryHero.isProvisional
+              ? `VORLÄUFIG · ${recoveryHero.confidenceLabel.toUpperCase()}`
+              : recoveryHero.zoneLabel
+            : 'DATENBASIS UNZUREICHEND',
+        badgeColor:
+          recoveryHero?.score != null
+            ? recoveryHero.ringColor
+            : FitnessColors.textSecondary,
+        badgeBackground:
+          recoveryHero?.score != null
+            ? recoveryHero.ringSoftColor
+            : FitnessColors.surfaceElevated,
+        headline: recoveryHero?.statusLabel ?? 'Datenbasis unzureichend',
         summary:
-          'Starte einen Sync auf deiner Amazfit Balance 2 und ziehe hier nach unten zum Aktualisieren.',
-        pillLabel: 'STATUS',
-        pillValue: 'Warte auf ersten Sync',
+          recoveryHero?.summary ??
+          'Kein erfundener Score. Synchronisiere deine Amazfit Balance 2, um deine realen Basiswerte zu erfassen.',
+        pillLabel: recoveryHero?.safetyOverride.active ? 'SICHERHEIT' : 'STATUS',
+        pillValue: recoveryHero?.recommendedIntensityLabel ?? 'Warte auf ersten Sync',
+        metrics: [
+          { label: 'SCHLAF-SCORE', value: '—' },
+          { label: 'SCHLAFDAUER', value: '—' },
+          { label: 'RUHEPULS', value: '—' },
+          { label: 'TRAINING LOAD', value: '—' },
+        ],
         trendTitle: '7-TAGE SCHLAF-SCORE',
         trendSubtitle: '0 Tage',
         trendPoints: [],
@@ -927,7 +1018,7 @@ export function buildLiveDashboardViewModel(
     ],
   };
 
-  // --- 1. Recovery (ehrlich: noch kein erfundener Wert!) ---
+  // --- 1. Recovery (direkt aus recoveryHero / recovery-engine.ts – keine zweite Berechnung) ---
   const sleepScorePoints: ChartDataPoint[] = displayChartRows
     .filter((r) => typeof r.sleep_score === 'number')
     .map((r) => ({
@@ -939,24 +1030,82 @@ export function buildLiveDashboardViewModel(
     }));
   const avgSleepScore = averageOf(activeRows.map((r) => r.sleep_score));
 
+  const liveRecoveryScore = recoveryHero?.score ?? null;
+  const hasLiveRecoveryScore = liveRecoveryScore !== null;
+  const liveOverrideActive = Boolean(recoveryHero?.safetyOverride.active);
+  const liveIsRestOverride =
+    liveOverrideActive && recoveryHero?.safetyOverride.maxRecommendedIntensity === 'rest';
+
   const recovery: RecoveryViewData = {
-    score: null,
+    score: liveRecoveryScore,
     ringLabel: 'RECOVERY',
-    ringStatusText: 'IN ARBEIT',
-    badgeText: 'NOCH NICHT AKTIV',
-    badgeColor: FitnessColors.textSecondary,
-    badgeBackground: FitnessColors.surfaceElevated,
-    headline: 'Wissenschaftliche Berechnung folgt',
+    ringStatusText: recoveryHero?.zoneLabel ?? 'DATENBASIS UNZUREICHEND',
+    badgeText: liveOverrideActive
+      ? liveIsRestOverride
+        ? 'RUHETAG EMPFOHLEN'
+        : 'BELASTUNG REDUZIERT'
+      : hasLiveRecoveryScore && recoveryHero
+        ? recoveryHero.isProvisional
+          ? `VORLÄUFIG · ${recoveryHero.confidenceLabel.toUpperCase()}`
+          : `${recoveryHero.zoneLabel} · ${recoveryHero.confidenceLabel.toUpperCase()}`
+        : 'DATENBASIS UNZUREICHEND',
+    badgeColor: liveOverrideActive
+      ? liveIsRestOverride
+        ? FitnessColors.recoveryRed
+        : FitnessColors.recoveryYellow
+      : hasLiveRecoveryScore && recoveryHero
+        ? recoveryHero.ringColor
+        : FitnessColors.textSecondary,
+    badgeBackground: liveOverrideActive
+      ? liveIsRestOverride
+        ? FitnessColors.recoveryRedSoft
+        : FitnessColors.recoveryYellowSoft
+      : hasLiveRecoveryScore && recoveryHero
+        ? recoveryHero.ringSoftColor
+        : FitnessColors.surfaceElevated,
+    headline: recoveryHero?.statusLabel ?? 'Datenbasis unzureichend',
     summary:
-      'Kein erfundener Recovery Score. Sobald genügend Basisdaten vorliegen, wird hier eine fundierte Auswertung aktiviert.',
+      recoveryHero?.summary ??
+      'Nicht genügend Daten für eine verlässliche Recovery-Einschätzung.',
     pillLabel:
-      latest.full_recovery_time_raw !== null
-        ? 'ZEPP ERHOLUNGSZEIT (ROH)'
-        : 'ERFASSTE TAGE',
+      recoveryHero && (hasLiveRecoveryScore || liveOverrideActive)
+        ? 'EMPFOHLENE INTENSITÄT'
+        : latest.full_recovery_time_raw !== null
+          ? 'ZEPP ERHOLUNGSZEIT (ROH)'
+          : 'ERFASSTE TAGE',
     pillValue:
-      latest.full_recovery_time_raw !== null
-        ? latest.full_recovery_time_raw
-        : `${amazfitRowsDescending.length} ${amazfitRowsDescending.length === 1 ? 'Tag' : 'Tage'}`,
+      recoveryHero && (hasLiveRecoveryScore || liveOverrideActive)
+        ? recoveryHero.recommendedIntensityLabel
+        : latest.full_recovery_time_raw !== null
+          ? latest.full_recovery_time_raw
+          : `${amazfitRowsDescending.length} ${amazfitRowsDescending.length === 1 ? 'Tag' : 'Tage'}`,
+    metrics: [
+      {
+        label: 'SCHLAF-SCORE',
+        value: latest.sleep_score !== null ? String(latest.sleep_score) : '—',
+        unit: latest.sleep_score !== null ? '%' : undefined,
+        accentColor: latest.sleep_score !== null ? FitnessColors.sleepRem : undefined,
+      },
+      {
+        label: 'SCHLAFDAUER',
+        value:
+          latest.sleep_total_minutes !== null
+            ? formatMinutesCompactHours(latest.sleep_total_minutes)
+            : '—',
+        accentColor: latest.sleep_total_minutes !== null ? FitnessColors.sleepDeep : undefined,
+      },
+      {
+        label: 'RUHEPULS',
+        value: latest.resting_hr_bpm !== null ? String(latest.resting_hr_bpm) : '—',
+        unit: latest.resting_hr_bpm !== null ? 'bpm' : undefined,
+        accentColor: latest.resting_hr_bpm !== null ? FitnessColors.heartCoral : undefined,
+      },
+      {
+        label: 'TRAINING LOAD',
+        value: latest.training_load !== null ? String(latest.training_load) : '—',
+        accentColor: latest.training_load !== null ? FitnessColors.trainingBlue : undefined,
+      },
+    ],
     trendTitle: `${rangePrefix} SCHLAF-SCORE`,
     trendSubtitle:
       avgSleepScore !== null
@@ -1306,6 +1455,33 @@ export function buildLiveDashboardViewModel(
   const syncTime = formatSyncTimestamp(latest.last_recorded_at);
   const syncWord = latest.snapshot_count === 1 ? 'Sync' : 'Syncs';
 
+  const headerOverview: HeaderOverviewItem[] = [
+    {
+      label: 'SCHLAF',
+      value:
+        latest.sleep_total_minutes !== null
+          ? formatMinutesCompactHours(latest.sleep_total_minutes)
+          : '—',
+      accentColor: latest.sleep_total_minutes !== null ? FitnessColors.sleepRem : undefined,
+    },
+    {
+      label: 'RUHEPULS',
+      value: latest.resting_hr_bpm !== null ? String(latest.resting_hr_bpm) : '—',
+      unit: latest.resting_hr_bpm !== null ? 'bpm' : undefined,
+      accentColor: latest.resting_hr_bpm !== null ? FitnessColors.heartCoral : undefined,
+    },
+    {
+      label: 'LOAD',
+      value: latest.training_load !== null ? String(latest.training_load) : '—',
+      accentColor: latest.training_load !== null ? FitnessColors.trainingBlue : undefined,
+    },
+    {
+      label: 'SCHRITTE',
+      value: latest.steps !== null ? formatCompactSteps(latest.steps) : '—',
+      accentColor: latest.steps !== null ? FitnessColors.recoveryGreen : undefined,
+    },
+  ];
+
   return {
     mode: 'live',
     timeRange,
@@ -1314,6 +1490,20 @@ export function buildLiveDashboardViewModel(
     syncSubtitle: `Stand ${formatShortGermanDate(latest.metric_date)}${
       syncTime ? ` · ${syncTime}` : ''
     } · ${latest.snapshot_count} ${syncWord}`,
+    topRings: {
+      sleepScore: latest.sleep_score,
+      recoveryScore: liveRecoveryScore,
+      trainingLoad: latest.training_load,
+    },
+    dailyOverview: {
+      sleepDuration:
+        sleepTotal !== null ? formatMinutesShort(sleepTotal) : '—',
+      restingHr:
+        latest.resting_hr_bpm !== null ? `${latest.resting_hr_bpm} bpm` : '—',
+      steps: latest.steps !== null ? formatNumberDe(latest.steps) : '—',
+      coachHint: coachDaily?.workout_json?.title ?? null,
+    },
+    headerOverview,
     periodSummary,
     recovery,
     sleep,

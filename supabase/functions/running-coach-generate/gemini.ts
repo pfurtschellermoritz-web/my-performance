@@ -2,8 +2,10 @@ import {
   addDaysIso,
   buildAerobicEffortHint,
   countConcreteRunDays,
+  enforceRecoveryGuardrailOnDailyWorkout,
   ensureEffortGuidanceHint,
   evaluateQualityWorkoutReadiness,
+  evaluateWeek1HistoryEntryCap,
   getMinRunDistanceKm,
   getWeekdayDe,
   reconcileWeeklyKmTextMentions,
@@ -202,8 +204,8 @@ function buildSystemInstruction(): string {
   return [
     'Du bist ein serioeser, sportwissenschaftlich fundierter deutschsprachiger Laufcoach fuer die Fitness-App "My Performance".',
     'STRENGE REGELN (unbedingt einhalten):',
-    '1. Verwende AUSSCHLIESSLICH die im Eingabe-JSON uebergebenen echten Strava- und Amazfit-Daten.',
-    '2. Erfinde NIEMALS fehlende Werte. Insbesondere sind HRV (hrv_rmssd_ms) und Recovery Score aktuell NICHT verfuegbar, sofern sie in unavailableMetrics stehen. Nenne niemals eine erfundene HRV in ms oder einen erfundenen Recovery Score in %.',
+    '1. Verwende AUSSCHLIESSLICH die im Eingabe-JSON uebergebenen echten Strava-, Amazfit-, HRV-, Check-in- und Recovery-Daten.',
+    '2. RECOVERY, HRV & SICHERHEITSREGELN (PFLICHT): Nutze echte Werte aus dem Objekt "recovery" (Score, Zone, Confidence, Datenabdeckung, 7T-Trend, HRV + Baseline-Status, Schlaf, Ruhepuls, Trainingsbelastung, Tages-Check-in und Sicherheits-Overrides), sofern vorhanden. Erfinde NIEMALS fehlende HRV-Werte, Baselines oder Recovery Scores. Ist recovery.factors.hrv.baselineStatus === "building" (< 14 Messtage), stelle die HRV-Baseline niemals als aktiv dar. Ist recovery.confidence === "insufficient" (score === null), gib keine erfundene Recovery-Empfehlung ab. Beachte Sicherheits-Overrides verbindlich: Schmerzen oder Krankheit -> REST (Ruhetag); Muskelkater >= 2 oder Befinden <= 2 -> maximal LOW; Confidence "limited" -> maximal MODERATE. Stelle NIEMALS medizinische Diagnosen. Ein hoher Recovery Score darf NIEMALS einen Ruhetag streichen oder eine geplante Einheit kuenstlich verschaerfen.',
     '3. Falls latestFullRecoveryTimeRaw vorhanden ist, interpretiere es NICHT mit einer erfundenen Einheit (nicht in Stunden/Minuten umrechnen).',
     '4. Beruecksichtige Krafttraining/Gym (workoutType "strength") als reale Belastung, behandle Krafttraining aber NIEMALS als Lauf. Bei rest, strength oder cross_training: targetDistanceKm = 0 und targetPaceRange = "Kein Tempo-Ziel".',
     '5. Verwende eine Marathon- oder Wettkampf-Zielzeit (bzw. Zielpace) NUR, wenn profile.goalTargetTimeSec ausdruecklich gesetzt ist. Ist goalTargetTimeSec null, nimm NIEMALS pauschal eine Zielzeit wie Sub-4-Stunden oder 5:41 min/km an. Falls ein ambitioniertes A-Ziel (goalAssessment.aGoal) gesetzt ist, behandle es als Orientierungs- bzw. Traumziel (nicht als bereits bewiesene Leistungsfaehigkeit), gib NIEMALS pauschale Zeitgarantien ab und plane Marathontempo-Abschnitte nur, wenn goalAssessment.allowMarathonPaceWorkouts true ist.',
@@ -510,15 +512,14 @@ export function validateAndNormalizeCoachOutput(
   if (week1Blueprint && week1Blueprint.dayCount === 7) {
     const rawWeek1SumKm =
       Math.round(days.reduce((sum, d) => sum + d.targetDistanceKm, 0) * 10) / 10;
-    const historyEntryCapKm =
-      ctx.runningStats.runsLast28Days >= 4 && ctx.runningStats.avgWeeklyRunKm4Weeks >= 10
-        ? Math.round(
-            Math.min(
-              ctx.runningStats.avgWeeklyRunKm4Weeks * 1.18,
-              ctx.runningStats.avgWeeklyRunKm4Weeks + 3.0
-            ) * 10
-          ) / 10
-        : null;
+    // Phase 4.3.21: Exakt dieselbe Option-2-Pruefung wie in coach-rules.ts verwenden,
+    // damit ein gueltiger 19-Wochen-Transfer mit real belegten 7-Tage-Daten nicht isoliert
+    // gekappt wird und bei unzureichenden 7-Tage-Daten die Standardgrenze unveraendert greift.
+    const week1EntryCap = evaluateWeek1HistoryEntryCap(
+      ctx.runningStats,
+      blueprint?.skippedInitialWeek === true
+    );
+    const historyEntryCapKm = week1EntryCap.effectiveRebalancerCapKm;
     const week1TargetKm =
       historyEntryCapKm !== null
         ? Math.min(week1Blueprint.targetWeeklyKm, historyEntryCapKm)
@@ -763,7 +764,7 @@ export function validateAndNormalizeCoachOutput(
         aerobicContext
       ) ?? fallbackDailyHrHint;
 
-  const daily: DailyRecommendationPayload = {
+  const rawNormalizedDaily: DailyRecommendationPayload = {
     title: downgradedDailyQuality
       ? 'Lockerer Grundlagenlauf'
       : sanitizeString(
@@ -798,6 +799,27 @@ export function validateAndNormalizeCoachOutput(
         : ['Abgeleitet aus deinen tatsächlich gespeicherten Strava- und Amazfit-Daten.'],
     dataLimitationsNote: sanitizeString(rawDaily.dataLimitationsNote, defaultLimitation, 300),
   };
+
+  // Phase 4.2.2: Deterministische Recovery-Nachpruefung (Gemini darf Sicherheitsregeln nie ueberschreiben)
+  const recoveryGuardrail = enforceRecoveryGuardrailOnDailyWorkout(
+    rawNormalizedDaily,
+    ctx.recovery
+  );
+  const daily: DailyRecommendationPayload = recoveryGuardrail.daily;
+
+  if (recoveryGuardrail.adjusted && syncDailyWithDay0 && days.length > 0) {
+    days[0] = {
+      ...days[0],
+      title: daily.title,
+      workoutType: daily.workoutType,
+      workoutTypeLabel: daily.workoutTypeLabel,
+      intensity: daily.intensity,
+      targetDurationMin: daily.targetDurationMin,
+      targetDistanceKm: daily.targetDistanceKm,
+      targetPaceRange: daily.targetPaceRange,
+      notes: recoveryGuardrail.reason ?? days[0].notes,
+    };
+  }
 
   // Wochenkilometer und echte Lauftage konsistent aus den 7 validierten Tagen berechnen
   // (zaehlt NUR konkrete Laeufe oberhalb der typspezifischen Mindestdistanz!)

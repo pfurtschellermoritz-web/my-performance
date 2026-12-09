@@ -18,6 +18,8 @@ import {
   isStravaSyncFreshForPastDay,
   MARATHON_EXACT_DISTANCE_KM,
   RUNNING_WORKOUT_TYPES,
+  scopeEditableSessionsForRecovery,
+  selectMarathonTrainingMode,
   validateAdaptationProposal,
   type AdaptationTriggerType,
   type AdaptedNewWeekTargets,
@@ -25,6 +27,7 @@ import {
   type AmazfitHealthDayInput,
   type GoalType,
   type MarathonGoalReadinessAssessment,
+  type MarathonTrainingModeDecision,
   type PlanSessionSnapshot,
   type PreviousWeekPerformanceSummary,
   type SessionEvaluationSummary,
@@ -36,6 +39,13 @@ import {
   type WorkoutIntensity,
   type WorkoutType,
 } from '../_shared/coach-rules.ts';
+import {
+  isAmazfitHealthRow,
+  loadLatestRecoveryInputUpdatedAt,
+  loadServerRecoveryContext,
+  type CoachRecoveryContext,
+  type ServerRecoveryContextResult,
+} from '../_shared/recovery-context.ts';
 import {
   buildDataContextSummary,
   loadCoachInputContext,
@@ -76,6 +86,8 @@ export interface AdaptiveEvaluationResult {
   lateReconciledCount: number;
   lateStravaLookback: ExtendedStravaLookbackResult | null;
   fatigueAnalysis: AmazfitFatigueAnalysis | null;
+  recoveryContext?: CoachRecoveryContext | null;
+  trainingMode?: MarathonTrainingModeDecision | null;
   adaptedNewWeekTargets?: AdaptedNewWeekTargets | null;
   goalAssessment?: MarathonGoalReadinessAssessment | null;
   triggerType: AdaptationTriggerType | null;
@@ -86,6 +98,7 @@ export interface AdaptiveEvaluationResult {
     | 'rejected_by_guardrails'
     | 'gemini_error';
   pendingAdaptation: Record<string, unknown> | null;
+  expiredStaleAdaptation?: boolean;
   guardrailRejectedReasons: string[];
   geminiError: string | null;
 }
@@ -96,6 +109,16 @@ export interface EvaluationDependencies {
   options?: EvaluateRequestOptions;
   now?: Date;
   loadContextFn?: (adminClient: SupabaseClient, userId: string) => Promise<CoachInputContext>;
+  loadRecoveryFn?: (
+    adminClient: SupabaseClient,
+    userId: string,
+    todayIso: string
+  ) => Promise<ServerRecoveryContextResult>;
+  loadLatestRecoveryInputUpdatedAtFn?: (
+    adminClient: SupabaseClient,
+    userId: string,
+    todayIso: string
+  ) => Promise<string | null>;
   generateWeekDetailFn?: (input: GenerateWeekDetailInput) => Promise<GeneratedWeekDaySession[]>;
   generateAdaptationFn?: (input: GenerateAdaptationInput) => Promise<GeneratedAdaptationDraft>;
   extendedStravaSyncFn?: (params: {
@@ -308,6 +331,9 @@ export async function runAdaptiveEvaluation(
   const currentIso = () => (deps.now ? new Date(nowMs + 10).toISOString() : new Date().toISOString());
 
   const loadContextFn = deps.loadContextFn ?? loadCoachInputContext;
+  const loadRecoveryFn = deps.loadRecoveryFn ?? loadServerRecoveryContext;
+  const loadLatestRecoveryInputUpdatedAtFn =
+    deps.loadLatestRecoveryInputUpdatedAtFn ?? loadLatestRecoveryInputUpdatedAt;
   const generateWeekDetailFn = deps.generateWeekDetailFn ?? generateWeekDetailWithGemini;
   const generateAdaptationFn = deps.generateAdaptationFn ?? generateAdaptationProposalWithGemini;
   const extendedStravaSyncFn = deps.extendedStravaSyncFn ?? runExtendedStravaLookback;
@@ -375,10 +401,11 @@ export async function runAdaptiveEvaluation(
     adminClient
       .from('daily_health_metrics')
       .select(
-        'metric_date, resting_hr_bpm, sleep_total_minutes, sleep_score, stress_avg, spo2_avg_pct, spo2_sample_count, training_load, hrv_rmssd_ms'
+        'metric_date, resting_hr_bpm, sleep_total_minutes, sleep_score, stress_avg, spo2_avg_pct, spo2_sample_count, training_load, hrv_rmssd_ms, data_sources, snapshot_count, last_snapshot_id, last_recorded_at'
       )
       .eq('user_id', userId)
       .gte('metric_date', healthSinceIso)
+      .lte('metric_date', todayVienna)
       .order('metric_date', { ascending: false })
       .limit(15),
     adminClient
@@ -404,9 +431,48 @@ export async function runAdaptiveEvaluation(
   const allSessions = ((sessionsRes.data ?? []) as Record<string, unknown>[]).map(
     mapDbSessionToSnapshot
   );
-  const healthDays = ((healthRes.data ?? []) as Record<string, unknown>[]).map(
-    mapDbHealthToFatigueInput
+  // Strikte Trennung: reine Strava-only-Zeilen aus daily_health_metrics ausschliessen
+  const rawHealthRows = (healthRes.data ?? []) as Record<string, unknown>[];
+  const filteredAmazfitRows = rawHealthRows.filter((row) =>
+    isAmazfitHealthRow({
+      metric_date: String(row.metric_date ?? ''),
+      resting_hr_bpm:
+        row.resting_hr_bpm !== null && row.resting_hr_bpm !== undefined
+          ? Number(row.resting_hr_bpm)
+          : null,
+      sleep_total_minutes:
+        row.sleep_total_minutes !== null && row.sleep_total_minutes !== undefined
+          ? Number(row.sleep_total_minutes)
+          : null,
+      sleep_score:
+        row.sleep_score !== null && row.sleep_score !== undefined ? Number(row.sleep_score) : null,
+      stress_avg:
+        row.stress_avg !== null && row.stress_avg !== undefined ? Number(row.stress_avg) : null,
+      spo2_avg_pct:
+        row.spo2_avg_pct !== null && row.spo2_avg_pct !== undefined
+          ? Number(row.spo2_avg_pct)
+          : null,
+      spo2_sample_count:
+        row.spo2_sample_count !== null && row.spo2_sample_count !== undefined
+          ? Number(row.spo2_sample_count)
+          : 0,
+      training_load:
+        row.training_load !== null && row.training_load !== undefined
+          ? Number(row.training_load)
+          : null,
+      hrv_rmssd_ms:
+        row.hrv_rmssd_ms !== null && row.hrv_rmssd_ms !== undefined
+          ? Number(row.hrv_rmssd_ms)
+          : null,
+      data_sources: Array.isArray(row.data_sources) ? (row.data_sources as string[]) : [],
+      snapshot_count:
+        row.snapshot_count !== null && row.snapshot_count !== undefined
+          ? Number(row.snapshot_count)
+          : 0,
+      last_snapshot_id: typeof row.last_snapshot_id === 'string' ? row.last_snapshot_id : null,
+    })
   );
+  const healthDays = filteredAmazfitRows.map(mapDbHealthToFatigueInput);
   const latestHealthDate = healthDays[0]?.metricDate ?? null;
 
   const stravaStatus: StravaSyncStateInput = {
@@ -480,6 +546,17 @@ export async function runAdaptiveEvaluation(
     };
   }
 
+  let latestRecoveryInputUpdatedAt: string | null = null;
+  try {
+    latestRecoveryInputUpdatedAt = await loadLatestRecoveryInputUpdatedAtFn(
+      adminClient,
+      userId,
+      todayVienna
+    );
+  } catch {
+    latestRecoveryInputUpdatedAt = null;
+  }
+
   const gate = evaluateRunGate({
     todayVienna,
     nowMs,
@@ -488,6 +565,7 @@ export async function runAdaptiveEvaluation(
     lastEvaluatedHealthDate: prevEvaluatedHealthDate,
     currentStravaLastSyncAt: stravaStatus.lastSyncAt,
     currentLatestHealthDate: latestHealthDate,
+    latestRecoveryInputUpdatedAt,
     hasActiveWeekDetailGenerated,
     hasUncertainPastSessions,
     force: Boolean(options.force || options.afterDate),
@@ -710,6 +788,11 @@ export async function runAdaptiveEvaluation(
       loadedProfileNotes
     );
 
+    // Phase 4.3.17 (R2): Serverseitigen Recovery-Kontext rechtzeitig VOR der Wochenwechsel-Logik laden,
+    // damit sowohl neue Wochen (W15/W17) als auch laufende Anpassungsvorschlaege denselben Kontext nutzen!
+    const serverRecoveryResult = await loadRecoveryFn(adminClient, userId, todayVienna);
+    const serverRecoveryContext: CoachRecoveryContext = serverRecoveryResult.context;
+
     if (currentWeek && !Boolean(currentWeek.is_detailed_generated)) {
       const currentWeekId = String(currentWeek.id);
       const existingForWeek = workingSessions.filter((s) => s.weekId === currentWeekId);
@@ -816,6 +899,44 @@ export async function runAdaptiveEvaluation(
 
             const totalWeeksPlan = Number(activePlan.total_weeks ?? weeks.length);
 
+            const recentMissedTotal = previousWeeksPerf
+              .slice(-2)
+              .reduce((sum, w) => sum + w.missedSessions, 0);
+            const recentPlannedRuns = previousWeeksPerf
+              .slice(-2)
+              .reduce((sum, w) => sum + Math.max(1, w.targetRunDays), 0);
+            const preWeekMissedRatio =
+              recentPlannedRuns > 0 ? recentMissedTotal / recentPlannedRuns : null;
+            const preWeekTrainingMode = selectMarathonTrainingMode({
+              profile: {
+                goalType: coachContext.profile.goalType,
+                goalTargetDate: coachContext.profile.goalTargetDate,
+                goalTargetTimeSec: coachContext.profile.goalTargetTimeSec,
+                runsPerWeek: Number(activePlan.runs_per_week ?? coachContext.profile.runsPerWeek ?? 4),
+                experienceLevel: coachContext.profile.experienceLevel,
+              },
+              history: {
+                avgWeeklyRunKm4Weeks: coachContext.runningStats.avgWeeklyRunKm4Weeks,
+                runKmLast7Days: coachContext.runningStats.runKmLast7Days,
+                longestRunKmLast8Weeks: coachContext.runningStats.longestRunKmLast8Weeks,
+                runsLast28Days: coachContext.runningStats.runsLast28Days,
+                avgRunPaceSecPerKm: coachContext.runningStats.avgRunPaceSecPerKm,
+              },
+              fitnessSignals: {
+                vo2Max: coachContext.healthStats.latestVo2Max,
+                restingHrBpm:
+                  coachContext.healthStats.avgRestingHrBpm7d ??
+                  coachContext.healthStats.latestRestingHrBpm,
+                latestRestingHrBpm: coachContext.healthStats.latestRestingHrBpm,
+                avgRestingHrBpm7d: coachContext.healthStats.avgRestingHrBpm7d,
+                avgSleepMinutes7d: coachContext.healthStats.avgSleepMinutes7d,
+                avgStress7d: coachContext.healthStats.avgStress7d,
+                profileNotes: coachContext.profile.notes,
+              },
+              recovery: serverRecoveryContext,
+              recentMissedSessionRatio: preWeekMissedRatio,
+            });
+
             adaptedNewWeekTargets = computeAdaptedNewWeekTargets({
               plannedWeek: {
                 weekNumber: currentWeekNum,
@@ -839,6 +960,8 @@ export async function runAdaptiveEvaluation(
               experienceLevel: coachContext.profile.experienceLevel,
               totalWeeks: totalWeeksPlan,
               raceBenchmarks: coachContext.raceBenchmarks,
+              recovery: serverRecoveryContext,
+              trainingMode: preWeekTrainingMode,
             });
 
             const remainingWeeks = Math.max(1, totalWeeksPlan - currentWeekNum + 1);
@@ -848,12 +971,6 @@ export async function runAdaptiveEvaluation(
             const projectedMaxLrKm = weeks
               .filter((w) => String(w.week_type) !== 'race')
               .reduce((max, w) => Math.max(max, Number(w.target_long_run_km ?? 0)), 0);
-            const recentMissedTotal = previousWeeksPerf
-              .slice(-2)
-              .reduce((sum, w) => sum + w.missedSessions, 0);
-            const recentPlannedRuns = previousWeeksPerf
-              .slice(-2)
-              .reduce((sum, w) => sum + Math.max(1, w.targetRunDays), 0);
 
             goalAssessment = evaluateMarathonGoalReadiness({
               profile: {
@@ -887,8 +1004,8 @@ export async function runAdaptiveEvaluation(
               projectedPeakWeeklyKm: projectedPeakKm > 0 ? projectedPeakKm : null,
               projectedMaxLongRunKm: projectedMaxLrKm > 0 ? projectedMaxLrKm : null,
               currentWeekNumber: currentWeekNum,
-              recentMissedSessionRatio:
-                recentPlannedRuns > 0 ? recentMissedTotal / recentPlannedRuns : null,
+              recentMissedSessionRatio: preWeekMissedRatio,
+              recovery: serverRecoveryContext,
             });
 
             const planGoalType = String(activePlan.goal_type ?? coachContext.profile.goalType) as GoalType;
@@ -916,6 +1033,8 @@ export async function runAdaptiveEvaluation(
               previousWeeksSummary,
               adaptedTargets: adaptedNewWeekTargets,
               goalAssessment,
+              recovery: serverRecoveryContext,
+              trainingMode: preWeekTrainingMode,
             });
 
             const targetRacePaceSecPerKm =
@@ -1096,6 +1215,57 @@ export async function runAdaptiveEvaluation(
       effectiveProfileNotes
     );
 
+    // 9c. Phase 4.3.17: Dynamische Moduswahl (performance vs. conservative) bei jeder Evaluierung
+    //     auf Basis von mehrtaegiger Recovery, aktueller Belastung & Ausfallquote – rein lesend
+    //     auf dem aktiven Plan (ueberschreibt niemals akzeptierte Aenderungen oder aktive Sessions!).
+    const pastRunSessionsInWeek = currentWeekSessions.filter(
+      (s) => RUNNING_WORKOUT_TYPES.has(s.workoutType) && (s.status === 'completed' || s.status === 'missed')
+    );
+    const recentMissedRatioEval =
+      pastRunSessionsInWeek.length >= 2
+        ? pastRunSessionsInWeek.filter((s) => s.status === 'missed').length /
+          pastRunSessionsInWeek.length
+        : null;
+    const dynamicTrainingMode: MarathonTrainingModeDecision = selectMarathonTrainingMode({
+      profile: {
+        goalType: (coachContext?.profile.goalType ??
+          (String(activePlan.plan_scope) === 'marathon_block' ? 'marathon' : 'general_fitness')) as GoalType,
+        goalTargetDate: coachContext?.profile.goalTargetDate ?? (activePlan.end_date ? String(activePlan.end_date) : null),
+        goalTargetTimeSec: coachContext?.profile.goalTargetTimeSec ?? null,
+        runsPerWeek: Number(activePlan.runs_per_week ?? coachContext?.profile.runsPerWeek ?? 4),
+        experienceLevel: coachContext?.profile.experienceLevel ?? 'intermediate',
+      },
+      history: {
+        avgWeeklyRunKm4Weeks:
+          coachContext?.runningStats.avgWeeklyRunKm4Weeks ??
+          Number(currentWeek?.target_weekly_km ?? 0),
+        runKmLast7Days:
+          coachContext?.runningStats.runKmLast7Days ??
+          Number(currentWeek?.target_weekly_km ?? 0),
+        longestRunKmLast8Weeks:
+          coachContext?.runningStats.longestRunKmLast8Weeks ??
+          Number(currentWeek?.target_long_run_km ?? 0),
+        runsLast28Days:
+          coachContext?.runningStats.runsLast28Days ??
+          Math.max(4, Number(activePlan.runs_per_week ?? 4) * 3),
+        avgRunPaceSecPerKm: coachContext?.runningStats.avgRunPaceSecPerKm ?? null,
+      },
+      fitnessSignals: {
+        vo2Max: coachContext?.healthStats.latestVo2Max ?? null,
+        restingHrBpm:
+          coachContext?.healthStats.avgRestingHrBpm7d ??
+          coachContext?.healthStats.latestRestingHrBpm ??
+          null,
+        latestRestingHrBpm: coachContext?.healthStats.latestRestingHrBpm ?? null,
+        avgRestingHrBpm7d: coachContext?.healthStats.avgRestingHrBpm7d ?? null,
+        avgSleepMinutes7d: coachContext?.healthStats.avgSleepMinutes7d ?? null,
+        avgStress7d: coachContext?.healthStats.avgStress7d ?? null,
+        profileNotes: effectiveProfileNotes,
+      },
+      recovery: serverRecoveryContext,
+      recentMissedSessionRatio: recentMissedRatioEval,
+    });
+
     // Trigger-Bewertung auf Basis der aktuellen Woche (nicht historischer abgeschlossener Wochen)
     const currentWeekEvalSummary: SessionEvaluationSummary = {
       ...evalSummary,
@@ -1123,17 +1293,56 @@ export async function runAdaptiveEvaluation(
     const trigger = decideAdaptationTrigger(
       currentWeekEvalSummary,
       fatigueAnalysis,
-      editableSessions.length > 0
+      editableSessions.length > 0,
+      serverRecoveryContext,
+      nextOpenSession
+        ? { workoutType: nextOpenSession.workoutType, intensity: nextOpenSession.intensity }
+        : null,
+      dynamicTrainingMode
     );
 
     let adaptationStatus: AdaptiveEvaluationResult['adaptationStatus'] = existingPending
       ? 'kept_existing'
       : 'none';
     let finalPendingAdaptation: Record<string, unknown> | null = existingPending;
+    let expiredStaleAdaptation = false;
     let guardrailRejectedReasons: string[] = [];
 
+    // 9d. Automatisches Abloesen veralteter Recovery-Vorschlaege:
+    //     Wenn ein offener pending-Vorschlag vom Typ `recovery_signal` existiert, die aktuelle
+    //     Recovery-Engine jedoch KEINEN Anpassungsbedarf mehr feststellt, wird der veraltete
+    //     Vorschlag sauber auf `expired` gesetzt statt weiter angezeigt zu werden.
+    if (
+      existingPending &&
+      String(existingPending.trigger_type) === 'recovery_signal' &&
+      !trigger.shouldProposeAdaptation
+    ) {
+      const expireIso = currentIso();
+      await adminClient
+        .from('training_plan_adaptations')
+        .update({ status: 'expired', resolved_at: expireIso })
+        .eq('id', String(existingPending.id))
+        .eq('user_id', userId)
+        .eq('status', 'pending');
+      existingPending = null;
+      finalPendingAdaptation = null;
+      adaptationStatus = 'none';
+      expiredStaleAdaptation = true;
+    }
+
     // 10. Gemini-Anpassungsvorschlag NUR bei echtem Ausloeser (und immer bestaetigungspflichtig!)
-    if (trigger.shouldProposeAdaptation && trigger.triggerType && currentWeek && !geminiError) {
+    const effectiveEditableSessions =
+      trigger.triggerType === 'recovery_signal'
+        ? scopeEditableSessionsForRecovery(editableSessions, todayVienna, serverRecoveryContext)
+        : editableSessions;
+
+    if (
+      trigger.shouldProposeAdaptation &&
+      trigger.triggerType &&
+      effectiveEditableSessions.length > 0 &&
+      currentWeek &&
+      !geminiError
+    ) {
       try {
         if (!coachContext) {
           coachContext = await loadContextFn(adminClient, userId);
@@ -1181,6 +1390,7 @@ export async function runAdaptiveEvaluation(
             projectedPeakWeeklyKm: projectedPeakKm > 0 ? projectedPeakKm : null,
             projectedMaxLongRunKm: projectedMaxLrKm > 0 ? projectedMaxLrKm : null,
             currentWeekNumber: currentWeekNum,
+            recovery: serverRecoveryContext,
           });
         }
 
@@ -1197,8 +1407,10 @@ export async function runAdaptiveEvaluation(
             focusSummary: String(currentWeek.focus_summary ?? ''),
           },
           weekSessions: currentWeekSessions,
-          editableSessions,
+          editableSessions: effectiveEditableSessions,
           fatigue: fatigueAnalysis,
+          recovery: serverRecoveryContext,
+          trainingMode: dynamicTrainingMode,
         });
 
         const guardrailReport = validateAdaptationProposal({
@@ -1210,6 +1422,7 @@ export async function runAdaptiveEvaluation(
           longestRunKmLast8Weeks: coachContext.runningStats.longestRunKmLast8Weeks,
           triggerType: trigger.triggerType,
           candidateChanges: draft.changes,
+          recovery: serverRecoveryContext,
         });
 
         if (!guardrailReport.isValid) {
@@ -1354,11 +1567,14 @@ export async function runAdaptiveEvaluation(
       lateReconciledCount: evalSummary.lateReconciliations.length,
       lateStravaLookback,
       fatigueAnalysis,
+      recoveryContext: serverRecoveryContext,
+      trainingMode: dynamicTrainingMode,
       adaptedNewWeekTargets,
       goalAssessment,
       triggerType: trigger.triggerType,
       adaptationStatus,
       pendingAdaptation: finalPendingAdaptation,
+      expiredStaleAdaptation,
       guardrailRejectedReasons,
       geminiError,
     };
