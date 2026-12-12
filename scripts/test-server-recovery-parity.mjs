@@ -1216,6 +1216,64 @@ test('13. Verhaltenstest (H3): loadCoachInputContext filtert neuere Strava-only-
   assert.equal(ctx.healthStats.latestTrainingLoad, 280);
 });
 
+test('14. Verhaltenstest (Evaluate-Projektion): isAmazfitHealthRow akzeptiert Projektion ohne kuenstliche null-Felder', () => {
+  const stravaProjection = {
+    metric_date: '2026-12-09',
+    resting_hr_bpm: null,
+    sleep_total_minutes: null,
+    sleep_score: null,
+    stress_avg: null,
+    spo2_avg_pct: null,
+    spo2_sample_count: 0,
+    training_load: null,
+    hrv_rmssd_ms: null,
+    data_sources: ['strava'],
+    snapshot_count: 0,
+    last_snapshot_id: null,
+  };
+  const amazfitProjection = {
+    ...stravaProjection,
+    metric_date: '2026-12-08',
+    resting_hr_bpm: 48,
+    data_sources: ['zepp_os'],
+    snapshot_count: 2,
+  };
+
+  assert.equal(beRecoveryContext.isAmazfitHealthRow(stravaProjection), false);
+  assert.equal(beRecoveryContext.isAmazfitHealthRow(amazfitProjection), true);
+  assert.equal(
+    beRecoveryContext.filterAmazfitHealthRows([stravaProjection, amazfitProjection]).length,
+    1
+  );
+});
+
+test('15. Verhaltenstest (Evaluate): computeAdaptedNewWeekTargets verarbeitet longestRunKmLast8Weeks = null sauber', () => {
+  const res = beCoachRules.computeAdaptedNewWeekTargets({
+    plannedWeek: {
+      weekNumber: 2,
+      phase: 'base',
+      weekType: 'build',
+      targetWeeklyKm: 32,
+      targetRunDays: 4,
+      targetLongRunKm: 12,
+      focusSummary: 'Grundlagenaufbau',
+    },
+    previousWeeks: [],
+    fatigueAnalysis: null,
+    profileNotes: null,
+    avgWeeklyRunKm4Weeks: 0,
+    runsLast28Days: 0,
+    longestRunKmLast8Weeks: null,
+    experienceLevel: 'intermediate',
+    totalWeeks: 19,
+  });
+
+  assert.ok(res);
+  assert.equal(typeof res.targetWeeklyKm, 'number');
+  assert.ok(res.targetWeeklyKm > 0);
+  assert.equal(res.allowQualityWorkouts, false);
+});
+
 let passed = 0;
 let failed = 0;
 

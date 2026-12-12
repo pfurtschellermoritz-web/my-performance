@@ -5986,7 +5986,7 @@ export interface ComputeAdaptedNewWeekInput {
   profileNotes?: string | null;
   avgWeeklyRunKm4Weeks?: number;
   runsLast28Days?: number;
-  longestRunKmLast8Weeks?: number;
+  longestRunKmLast8Weeks?: number | null;
   experienceLevel?: ExperienceLevel;
   totalWeeks?: number;
   raceBenchmarks?: RaceBenchmarkInput | null;
@@ -6394,7 +6394,10 @@ export function computeAdaptedNewWeekTargets(
         recentConfirmedWeeks.length
       : null;
   const recentMaxRunKm = Math.max(
-    Number(input.longestRunKmLast8Weeks) || 0,
+    typeof input.longestRunKmLast8Weeks === 'number' &&
+      Number.isFinite(input.longestRunKmLast8Weeks)
+      ? input.longestRunKmLast8Weeks
+      : 0,
     ...sortedPrev.map((w) => w.longestActualRunKm || 0)
   );
   // Phase 4.3.17: Dynamischer konservativer Modus (mehrtaegige Ermuedung oder aktiver Recovery-Override)

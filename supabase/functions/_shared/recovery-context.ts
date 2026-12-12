@@ -241,7 +241,7 @@ function isMissingTableError(error: { code?: string; message?: string } | null):
  * Identisch zu src/services/daily-health-metrics.ts:
  * Trennt echte Amazfit-/Gesundheitszeilen strikt von reinen Strava-only-Zeilen.
  */
-export function hasAnyHealthMetricValue(row: DailyHealthMetricRow): boolean {
+export function hasAnyHealthMetricValue(row: Partial<DailyHealthMetricRow>): boolean {
   return (
     row.resting_hr_bpm != null ||
     row.hr_avg_bpm != null ||
@@ -271,7 +271,9 @@ export function hasAnyHealthMetricValue(row: DailyHealthMetricRow): boolean {
   );
 }
 
-export function isAmazfitHealthRow(row: DailyHealthMetricRow | null | undefined): boolean {
+export function isAmazfitHealthRow(
+  row: Partial<DailyHealthMetricRow> | null | undefined
+): boolean {
   if (!row) return false;
   const sources = Array.isArray(row.data_sources) ? row.data_sources : [];
   if (sources.includes('zepp_os')) return true;
@@ -282,9 +284,9 @@ export function isAmazfitHealthRow(row: DailyHealthMetricRow | null | undefined)
   return hasAnyHealthMetricValue(row);
 }
 
-export function filterAmazfitHealthRows(
-  rowsDescending: DailyHealthMetricRow[]
-): DailyHealthMetricRow[] {
+export function filterAmazfitHealthRows<T extends Partial<DailyHealthMetricRow>>(
+  rowsDescending: T[]
+): T[] {
   return rowsDescending.filter((row) => isAmazfitHealthRow(row));
 }
 
