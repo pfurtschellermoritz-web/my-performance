@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import {
@@ -8,6 +8,7 @@ import {
   getRecoveryColor,
 } from '@/constants/fitness-theme';
 import type { RecoveryFactorViewItem } from '@/data/recovery-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecoveryFactorsListProps {
   factors: RecoveryFactorViewItem[];
@@ -18,6 +19,7 @@ export function RecoveryFactorsList({
   factors,
   coveragePct,
 }: RecoveryFactorsListProps) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Recovery-Faktoren"
@@ -98,7 +100,7 @@ export function RecoveryFactorsList({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   list: {
     gap: 10,
   },
@@ -201,4 +203,4 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: FitnessColors.textSecondary,
   },
-});
+}));

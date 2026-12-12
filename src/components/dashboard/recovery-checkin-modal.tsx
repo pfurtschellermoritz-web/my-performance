@@ -8,7 +8,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -30,6 +29,7 @@ import {
   type RecoveryCheckInRow,
 } from '@/services/recovery-checkins';
 import { getTodayIsoVienna } from '@/services/strava';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecoveryCheckInModalProps {
   visible: boolean;
@@ -57,6 +57,7 @@ export function RecoveryCheckInModal({
   onClose,
   onSaved,
 }: RecoveryCheckInModalProps) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const todayIso = getTodayIsoVienna();
   const isToday = metricDate === todayIso;
@@ -409,7 +410,7 @@ export function RecoveryCheckInModal({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   modalRoot: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -671,4 +672,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

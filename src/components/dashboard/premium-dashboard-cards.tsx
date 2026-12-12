@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   SvgMiniBarChart,
@@ -41,6 +41,7 @@ import {
 } from '@/services/strava';
 
 import { ProgressGoalBar, RangeGaugeBar } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 // ---------------------------------------------------------------------------
 // 1. Kompakte Recovery- & Check-in-Karte (ohne Aenderung der Recovery-Engine)
@@ -59,6 +60,7 @@ export function DashboardRecoveryQuickCard({
   onOpenRecovery: () => void;
   onOpenCheckIn: () => void;
 }) {
+  const styles = useStyles();
   const hasScore = hero !== null && hero.score !== null;
   const accentColor = hasScore ? hero.ringColor : FitnessColors.textMuted;
 
@@ -153,6 +155,7 @@ export function DashboardWeeklyTrainingCard({
   latestActivity: StravaActivityRow | null;
   isStravaConnected: boolean;
 }) {
+  const styles = useStyles();
   const isRunning = latestActivity?.activity_category === 'running';
   const isStrength = latestActivity?.activity_category === 'strength';
 
@@ -311,6 +314,7 @@ export function DashboardSleepCompactCard({
   data: SleepViewData;
   sparkline: SvgSparklinePoint[];
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -402,6 +406,7 @@ export function DashboardVitalsBentoCard({
   sparkline: SvgSparklinePoint[];
   onOpenHrvModal: () => void;
 }) {
+  const styles = useStyles();
   const latestDailyHrv = hrvDataset.dailyEntries[0] ?? null;
   const latestMeasHrv = hrvDataset.measurements[0] ?? null;
   const latestHrvVal = latestDailyHrv?.rmssd_ms ?? latestMeasHrv?.rmssd_ms ?? null;
@@ -513,6 +518,7 @@ export function DashboardActivityBentoCard({
   data: ActivityViewData;
   stepsBars: SvgBarPoint[];
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -600,6 +606,7 @@ export function DashboardVo2LoadCard({
   trainingLoad: number | null;
   fullRecoveryTimeRaw: string | null;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -675,6 +682,7 @@ export function DashboardWeekComparisonCard({
 }: {
   comparison: WeekOverWeekComparison;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -726,7 +734,7 @@ export function DashboardWeekComparisonCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   card: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.xl,
@@ -1139,4 +1147,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-});
+}));

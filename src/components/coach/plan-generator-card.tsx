@@ -3,7 +3,6 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -24,6 +23,7 @@ import {
   type RunningCoachProfileRow,
 } from '@/services/running-coach';
 import { formatShortDateTime } from '@/services/strava';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface PlanGeneratorCardProps {
   profile: RunningCoachProfileRow | null;
@@ -56,6 +56,7 @@ export function PlanGeneratorCard({
   onGenerate,
   onManualEvaluate,
 }: PlanGeneratorCardProps) {
+  const styles = useStyles();
   const [selectedScope, setSelectedScope] = useState<CoachPlanScope>('weekly');
   const [selectedWeeks, setSelectedWeeks] = useState<number>(() =>
     resolveRecommendedMarathonWeeks(profile?.goal_target_date)
@@ -314,7 +315,7 @@ export function PlanGeneratorCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   card: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.xl,
@@ -485,4 +486,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

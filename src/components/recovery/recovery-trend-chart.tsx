@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import {
@@ -12,6 +12,7 @@ import type {
   RecoveryTimeWindow,
   RecoveryTrendViewData,
 } from '@/data/recovery-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecoveryTrendChartProps {
   data: RecoveryTrendViewData;
@@ -24,6 +25,7 @@ export function RecoveryTrendChart({
   data,
   onChangeWindow,
 }: RecoveryTrendChartProps) {
+  const styles = useStyles();
   const isDetailed7d = data.windowDays === 7;
   const firstPoint = data.points[0];
   const midPoint = data.points[Math.floor(data.points.length / 2)];
@@ -213,7 +215,7 @@ export function RecoveryTrendChart({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors, isDark) => ({
   windowRow: {
     flexDirection: 'row',
     gap: 4,
@@ -304,14 +306,14 @@ const styles = StyleSheet.create({
     maxWidth: 26,
     height: 68,
     borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(15, 23, 42, 0.06)',
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
   barGapTrack: {
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.16)',
     backgroundColor: 'transparent',
   },
   bar7Fill: {
@@ -355,7 +357,7 @@ const styles = StyleSheet.create({
   denseGapSlot: {
     flex: 1,
     height: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.12)',
   },
   denseOverrideDot: {
     width: 3,
@@ -415,4 +417,4 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     color: FitnessColors.textMuted,
   },
-});
+}));

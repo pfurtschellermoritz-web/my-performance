@@ -7,7 +7,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -21,6 +20,7 @@ import { MarathonBlockOverview } from '@/components/coach/marathon-block-overvie
 import { PlanGeneratorCard } from '@/components/coach/plan-generator-card';
 import { PlanPreviewCard } from '@/components/coach/plan-preview-card';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
+import { SettingsButton } from '@/components/settings-button';
 import {
   FitnessColors,
   FitnessRadius,
@@ -74,6 +74,7 @@ import {
   loadCoachEvaluatedAmazfitKey,
   saveCoachEvaluatedAmazfitKey,
 } from '@/services/sync-manager';
+import { createThemedStyles } from '@/context/theme-context';
 
 function getIntensityColors(intensity: CoachIntensity): { color: string; bg: string } {
   if (intensity === 'high') {
@@ -131,6 +132,7 @@ const EMPTY_PLAN_BUNDLE: ActiveAdaptivePlanBundle = {
 };
 
 export default function CoachScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { session, user, isDemoMode, exitDemoMode } = useAuth();
   const {
@@ -752,9 +754,12 @@ export default function CoachScreen() {
         }
         showsVerticalScrollIndicator={false}>
         {/* Header */}
-        <View style={styles.pageHeader}>
-          <Text style={styles.kicker}>ADAPTIVE TRAININGSSTEUERUNG</Text>
-          <Text style={styles.pageTitle}>KI-Laufcoach</Text>
+        <View style={styles.pageHeaderRow}>
+          <View style={styles.pageHeader}>
+            <Text style={styles.kicker}>ADAPTIVE TRAININGSSTEUERUNG</Text>
+            <Text style={styles.pageTitle}>KI-Laufcoach</Text>
+          </View>
+          <SettingsButton />
         </View>
 
         {!userId ? (
@@ -1173,7 +1178,7 @@ export default function CoachScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -1188,8 +1193,15 @@ const styles = StyleSheet.create({
     maxWidth: 680,
     alignSelf: 'center',
   },
+  pageHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   pageHeader: {
     gap: 3,
+    flex: 1,
   },
   kicker: {
     fontSize: 11,
@@ -1512,4 +1524,4 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: FitnessColors.textPrimary,
   },
-});
+}));

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
@@ -12,8 +12,13 @@ import type {
   RouteMapViewModel,
   SplitsSectionViewModel,
 } from '@/data/activity-detail-viewmodel';
+import { createThemedStyles, useAppTheme } from '@/context/theme-context';
 
 export function ActivityRouteMapCard({ routeMap }: { routeMap: RouteMapViewModel }) {
+  const { isDark } = useAppTheme();
+  const styles = useStyles();
+  const mapBg = isDark ? '#070B0E' : '#F1F5F9';
+  const gridStroke = isDark ? 'rgba(255,255,255,0.045)' : 'rgba(15,23,42,0.08)';
   const badgeColor =
     routeMap.mode === 'route'
       ? FitnessColors.recoveryGreen
@@ -48,9 +53,9 @@ export function ActivityRouteMapCard({ routeMap }: { routeMap: RouteMapViewModel
                 width={routeMap.svgWidth}
                 height={routeMap.svgHeight}
                 rx={12}
-                fill="#070B0E"
+                fill={mapBg}
               />
-              {/* Dezentes OLED-Koordinatenraster */}
+              {/* Dezentes Koordinatenraster */}
               {[0.25, 0.5, 0.75].map((ratio) => (
                 <Line
                   key={`h-${ratio}`}
@@ -58,7 +63,7 @@ export function ActivityRouteMapCard({ routeMap }: { routeMap: RouteMapViewModel
                   y1={routeMap.svgHeight * ratio}
                   x2={routeMap.svgWidth - 10}
                   y2={routeMap.svgHeight * ratio}
-                  stroke="rgba(255,255,255,0.045)"
+                  stroke={gridStroke}
                   strokeWidth={1}
                 />
               ))}
@@ -69,7 +74,7 @@ export function ActivityRouteMapCard({ routeMap }: { routeMap: RouteMapViewModel
                   y1={10}
                   x2={routeMap.svgWidth * ratio}
                   y2={routeMap.svgHeight - 10}
-                  stroke="rgba(255,255,255,0.045)"
+                  stroke={gridStroke}
                   strokeWidth={1}
                 />
               ))}
@@ -109,7 +114,7 @@ export function ActivityRouteMapCard({ routeMap }: { routeMap: RouteMapViewModel
                     cy={routeMap.startPoint.y}
                     r={4}
                     fill={FitnessColors.recoveryGreen}
-                    stroke="#070B0E"
+                    stroke={mapBg}
                     strokeWidth={1.5}
                   />
                 </>
@@ -171,6 +176,7 @@ export function ActivityRouteMapCard({ routeMap }: { routeMap: RouteMapViewModel
 }
 
 export function ActivitySplitsCard({ splits }: { splits: SplitsSectionViewModel }) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Kilometer-Splits"
@@ -288,6 +294,7 @@ export function ActivitySplitsCard({ splits }: { splits: SplitsSectionViewModel 
 }
 
 export function ActivityHrZonesCard({ hrZones }: { hrZones: HrZonesSectionViewModel }) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Herzfrequenzzonen"
@@ -345,7 +352,7 @@ export function ActivityHrZonesCard({ hrZones }: { hrZones: HrZonesSectionViewMo
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors, isDark) => ({
   mapWrap: {
     gap: 10,
   },
@@ -500,7 +507,7 @@ const styles = StyleSheet.create({
   splitBarTrack: {
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.10)',
     overflow: 'hidden',
   },
   splitBarFill: {
@@ -583,7 +590,7 @@ const styles = StyleSheet.create({
   zoneBarTrack: {
     height: 7,
     borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.10)',
     overflow: 'hidden',
   },
   zoneBarFill: {
@@ -593,4 +600,4 @@ const styles = StyleSheet.create({
   muted: {
     color: FitnessColors.textMuted,
   },
-});
+}));

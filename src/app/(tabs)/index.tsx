@@ -8,7 +8,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -31,6 +30,7 @@ import {
 import { RecommendationCard } from '@/components/dashboard/recommendation-card';
 import { RecoveryCheckInModal } from '@/components/dashboard/recovery-checkin-modal';
 import { TopRingsOverview } from '@/components/dashboard/top-rings-overview';
+import { SettingsButton } from '@/components/settings-button';
 import {
   FitnessColors,
   FitnessRadius,
@@ -39,6 +39,7 @@ import {
 import { useAuth } from '@/context/auth-context';
 import { useRecoveryData } from '@/context/recovery-data-context';
 import { useSync } from '@/context/sync-context';
+import { useAppTheme, createThemedStyles } from '@/context/theme-context';
 import {
   buildCurrentWeekTrainingSummary,
   buildDashboardSparklines,
@@ -61,7 +62,9 @@ import {
 } from '@/services/strava';
 
 export default function DashboardScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const { resolvedScheme } = useAppTheme();
   const { session, isDemoMode, signOut, exitDemoMode } = useAuth();
   const {
     syncStatus,
@@ -244,6 +247,7 @@ export default function DashboardScreen() {
   const recoveryHero = recoveryViewModel?.hero ?? null;
 
   const viewModel = useMemo(() => {
+    void resolvedScheme;
     if (isDemoMode || !session) {
       return buildDemoDashboardViewModel('today');
     }
@@ -259,6 +263,7 @@ export default function DashboardScreen() {
       effectiveTodayIso
     );
   }, [
+    resolvedScheme,
     isDemoMode,
     session,
     rows,
@@ -269,22 +274,22 @@ export default function DashboardScreen() {
     effectiveTodayIso,
   ]);
 
-  const recoveryRing = useMemo(
-    () =>
-      buildDashboardRecoveryRingData(recoveryHero, {
-        isLoading: isRecoveryInitialLoading && !hasRecoveryLoadedOnce,
-        errorMessage: recoveryErrorMessage,
-        isDemoMode: !session || isDemoMode,
-      }),
-    [
-      recoveryHero,
-      isRecoveryInitialLoading,
-      hasRecoveryLoadedOnce,
-      recoveryErrorMessage,
-      session,
-      isDemoMode,
-    ]
-  );
+  const recoveryRing = useMemo(() => {
+    void resolvedScheme;
+    return buildDashboardRecoveryRingData(recoveryHero, {
+      isLoading: isRecoveryInitialLoading && !hasRecoveryLoadedOnce,
+      errorMessage: recoveryErrorMessage,
+      isDemoMode: !session || isDemoMode,
+    });
+  }, [
+    resolvedScheme,
+    recoveryHero,
+    isRecoveryInitialLoading,
+    hasRecoveryLoadedOnce,
+    recoveryErrorMessage,
+    session,
+    isDemoMode,
+  ]);
 
   const currentWeekTraining = useMemo(
     () => buildCurrentWeekTrainingSummary(recentStravaActivities, todayIso),
@@ -397,6 +402,7 @@ export default function DashboardScreen() {
                 <Text style={styles.authButtonText}>Login</Text>
               </Pressable>
             )}
+            <SettingsButton />
           </View>
         </View>
 
@@ -562,7 +568,7 @@ export default function DashboardScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -753,4 +759,4 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: FitnessColors.textPrimary,
   },
-});
+}));

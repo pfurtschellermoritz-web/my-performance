@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { StrengthWorkoutCard } from '@/components/strength/strength-workout-card';
@@ -11,6 +11,7 @@ import {
 } from '@/constants/fitness-theme';
 import type { StrengthOverviewSummary } from '@/data/strength-viewmodel';
 import type { MergedStrengthEntry } from '@/types/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface StrengthOverviewSectionProps {
   entries: readonly MergedStrengthEntry[];
@@ -37,6 +38,7 @@ export function StrengthOverviewSection({
   onOpenTemplates,
   onPressEntry,
 }: StrengthOverviewSectionProps) {
+  const styles = useStyles();
   return (
     <View style={styles.root}>
       {/* KPI-Karte fuer Krafttraining */}
@@ -156,7 +158,7 @@ export function StrengthOverviewSection({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     gap: FitnessSpacing.md,
   },
@@ -302,4 +304,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

@@ -6,13 +6,13 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
+import { SettingsButton } from '@/components/settings-button';
 import {
   HealthTrendCard,
   PersonalRecordsSection,
@@ -54,12 +54,14 @@ import {
   type StrengthSetRow,
   type StrengthWorkoutRow,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 type StatsDomainTab = 'all' | 'running' | 'strength';
 
 const EXTENDED_PERIODS: StatsTimePeriod[] = ['6m', '12m', 'all'];
 
 export default function StatsScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { session, isDemoMode, exitDemoMode } = useAuth();
   const {
@@ -269,14 +271,17 @@ export default function StatsScreen() {
             <Text style={styles.kicker}>PERFORMANCE-CENTER</Text>
             <Text style={styles.title}>Statistiken</Text>
           </View>
-          {isLive && (
-            <View style={styles.coveragePill}>
-              <Text style={styles.coveragePillText}>
-                {statsVm.dataCoverage.activitiesInPeriod} TR ·{' '}
-                {statsVm.dataCoverage.amazfitDaysInPeriod} TAGE
-              </Text>
-            </View>
-          )}
+          <View style={styles.headerRight}>
+            {isLive && (
+              <View style={styles.coveragePill}>
+                <Text style={styles.coveragePillText}>
+                  {statsVm.dataCoverage.activitiesInPeriod} TR ·{' '}
+                  {statsVm.dataCoverage.amazfitDaysInPeriod} TAGE
+                </Text>
+              </View>
+            )}
+            <SettingsButton />
+          </View>
         </View>
 
         {!isLive ? (
@@ -440,7 +445,7 @@ export default function StatsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -473,6 +478,11 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     color: FitnessColors.textPrimary,
     marginTop: 2,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   coveragePill: {
     backgroundColor: FitnessColors.surface,
@@ -613,4 +623,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.recoveryGreen,
     fontWeight: '800',
   },
-});
+}));

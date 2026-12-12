@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { SvgSparkline } from '@/components/charts/svg-charts';
 import { RangeGaugeBar } from '@/components/dashboard/metric-charts';
@@ -14,6 +14,7 @@ import type {
   HealthVitalMetricSeries,
   HealthVitalsViewData,
 } from '@/data/health-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 const WINDOWS: HealthTimeWindow[] = [7, 30, 90];
 
@@ -42,6 +43,7 @@ function VitalMetricCard({
   rightAction,
   extraContent,
 }: VitalMetricCardProps) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       {/* Kartenkopf mit Akzentbalken, Titel & eindeutiger Quellen-Kennzeichnung */}
@@ -166,6 +168,7 @@ export function HealthVitalsView({
   onChangeWindow,
   onOpenHrvModal,
 }: HealthVitalsViewProps) {
+  const styles = useStyles();
   return (
     <View style={styles.container}>
       {/* Zeitraum-Umschalter (7T · 30T · 90T) */}
@@ -330,7 +333,7 @@ export function HealthVitalsView({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     gap: FitnessSpacing.md + 2,
   },
@@ -592,4 +595,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.76,
   },
-});
+}));

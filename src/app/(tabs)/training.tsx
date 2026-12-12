@@ -8,7 +8,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   View,
@@ -19,6 +18,7 @@ import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { StrengthOverviewSection } from '@/components/strength/strength-overview-section';
 import { StrengthWorkoutCard } from '@/components/strength/strength-workout-card';
 import { ActivityListItem } from '@/components/training/activity-list-item';
+import { SettingsButton } from '@/components/settings-button';
 import {
   FitnessColors,
   FitnessRadius,
@@ -59,6 +59,7 @@ import {
   type MergedStrengthEntry,
   type StrengthWorkoutRow,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 const PAGE_SIZE = 25;
 
@@ -69,6 +70,7 @@ const PERIOD_OPTIONS: { id: TrainingOverviewPeriod; label: string; badge: string
 ];
 
 export default function TrainingScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { session, isDemoMode, exitDemoMode } = useAuth();
   const { stravaActivities: cachedStravaActivities } = useRecoveryData();
@@ -530,29 +532,32 @@ export default function TrainingScreen() {
             <Text style={styles.pageTitle}>Training</Text>
           </View>
 
-          {session && !isDemoMode && isConnected && (
-            <Pressable
-              onPress={() => void handleSync('auto')}
-              disabled={busy}
-              accessibilityLabel="Strava jetzt synchronisieren"
-              style={({ pressed }) => [
-                styles.quickSyncPill,
-                (pressed || busy) && styles.pressed,
-              ]}>
-              {isManualSyncing || (isGlobalSyncing && !isBackfilling) ? (
-                <ActivityIndicator size="small" color={FitnessColors.recoveryGreen} />
-              ) : (
-                <SymbolView
-                  name={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
-                  size={13}
-                  tintColor={FitnessColors.recoveryGreen}
-                />
-              )}
-              <Text style={styles.quickSyncText}>
-                {isManualSyncing || (isGlobalSyncing && !isBackfilling) ? 'Sync…' : 'Sync'}
-              </Text>
-            </Pressable>
-          )}
+          <View style={styles.pageHeaderActions}>
+            {session && !isDemoMode && isConnected && (
+              <Pressable
+                onPress={() => void handleSync('auto')}
+                disabled={busy}
+                accessibilityLabel="Strava jetzt synchronisieren"
+                style={({ pressed }) => [
+                  styles.quickSyncPill,
+                  (pressed || busy) && styles.pressed,
+                ]}>
+                {isManualSyncing || (isGlobalSyncing && !isBackfilling) ? (
+                  <ActivityIndicator size="small" color={FitnessColors.recoveryGreen} />
+                ) : (
+                  <SymbolView
+                    name={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }}
+                    size={13}
+                    tintColor={FitnessColors.recoveryGreen}
+                  />
+                )}
+                <Text style={styles.quickSyncText}>
+                  {isManualSyncing || (isGlobalSyncing && !isBackfilling) ? 'Sync…' : 'Sync'}
+                </Text>
+              </Pressable>
+            )}
+            <SettingsButton />
+          </View>
         </View>
 
         {/* Demo-Modus Hinweis */}
@@ -1107,7 +1112,7 @@ export default function TrainingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -1131,6 +1136,11 @@ const styles = StyleSheet.create({
   pageHeader: {
     gap: 3,
     flex: 1,
+  },
+  pageHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   kicker: {
     fontSize: 11,
@@ -1661,4 +1671,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: FitnessColors.textPrimary,
   },
-});
+}));

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -8,6 +8,7 @@ import {
 import type { RecentDaySummary } from '@/data/dashboard-viewmodel';
 
 import { DashboardCard } from './dashboard-card';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecentDaysCardProps {
   days: RecentDaySummary[];
@@ -15,6 +16,7 @@ interface RecentDaysCardProps {
 }
 
 export function RecentDaysCard({ days, title = 'Erfasste Tage' }: RecentDaysCardProps) {
+  const styles = useStyles();
   if (days.length === 0) return null;
 
   return (
@@ -69,7 +71,7 @@ export function RecentDaysCard({ days, title = 'Erfasste Tage' }: RecentDaysCard
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   tableHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -129,4 +131,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-});
+}));

@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { SvgMiniBarChart, SvgSparkline } from '@/components/charts/svg-charts';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/constants/fitness-theme';
 import type { HealthSleepViewData } from '@/data/health-center-analytics';
 import type { HealthTimeWindow } from '@/data/health-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 const WINDOWS: readonly HealthTimeWindow[] = [7, 30, 90] as const;
 
@@ -19,6 +20,7 @@ interface HealthSleepViewProps {
 }
 
 export function HealthSleepView({ data, onChangeWindow }: HealthSleepViewProps) {
+  const styles = useStyles();
   const { latestNight, history } = data;
 
   const stageItems = [
@@ -370,7 +372,7 @@ export function HealthSleepView({ data, onChangeWindow }: HealthSleepViewProps) 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     gap: FitnessSpacing.md + 2,
   },
@@ -666,4 +668,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.76,
   },
-});
+}));

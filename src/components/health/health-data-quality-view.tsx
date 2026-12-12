@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -12,6 +12,7 @@ import type {
   HealthSyncFreshnessStatus,
 } from '@/data/health-center-analytics';
 import type { HealthTimeWindow } from '@/data/health-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 const WINDOWS: readonly HealthTimeWindow[] = [7, 30, 90] as const;
 
@@ -59,6 +60,7 @@ export function HealthDataQualityView({
   data,
   onChangeWindow,
 }: HealthDataQualityViewProps) {
+  const styles = useStyles();
   const freshnessColors = getFreshnessColors(data.syncStatus.status);
 
   return (
@@ -312,7 +314,7 @@ export function HealthDataQualityView({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     gap: FitnessSpacing.md + 2,
   },
@@ -582,4 +584,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.76,
   },
-});
+}));

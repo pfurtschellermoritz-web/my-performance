@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { MetricBarChart, type ChartDataPoint } from '@/components/dashboard/metric-charts';
@@ -14,6 +14,7 @@ import type {
   RecoverySleepViewData,
   RecoveryTrainingLoadViewData,
 } from '@/data/recovery-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 function toResponsiveChartPoints(
   points: MetricSeriesPoint[],
@@ -35,6 +36,7 @@ function toResponsiveChartPoints(
 }
 
 export function RecoverySleepDetail({ data }: { data: RecoverySleepViewData }) {
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const maxBars = width < 400 ? 7 : 10;
   const chartPoints = toResponsiveChartPoints(
@@ -114,6 +116,7 @@ export function RecoverySleepDetail({ data }: { data: RecoverySleepViewData }) {
 }
 
 export function RecoveryRestingHrDetail({ data }: { data: RecoveryRestingHrViewData }) {
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const maxBars = width < 400 ? 7 : 10;
   const chartPoints = toResponsiveChartPoints(data.points, FitnessColors.heartCoral, maxBars);
@@ -164,6 +167,7 @@ export function RecoveryRestingHrDetail({ data }: { data: RecoveryRestingHrViewD
 }
 
 export function RecoveryTrainingLoadDetail({ data }: { data: RecoveryTrainingLoadViewData }) {
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const maxBars = width < 400 ? 7 : 10;
   const chartPoints = toResponsiveChartPoints(
@@ -253,7 +257,7 @@ export function RecoveryTrainingLoadDetail({ data }: { data: RecoveryTrainingLoa
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -393,4 +397,4 @@ const styles = StyleSheet.create({
     fontSize: 9,
     color: FitnessColors.textMuted,
   },
-});
+}));

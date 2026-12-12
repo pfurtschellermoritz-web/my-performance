@@ -1,37 +1,26 @@
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { LoginScreen } from '@/components/auth/login-screen';
-import { FitnessColors } from '@/constants/fitness-theme';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { RecoveryDataProvider } from '@/context/recovery-data-context';
 import { SyncProvider } from '@/context/sync-context';
+import { AppThemeProvider, createThemedStyles, useAppTheme } from '@/context/theme-context';
 
 SplashScreen.preventAutoHideAsync();
 
-const FitnessDarkTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    primary: FitnessColors.recoveryGreen,
-    background: FitnessColors.background,
-    card: FitnessColors.surface,
-    text: FitnessColors.textPrimary,
-    border: FitnessColors.border,
-    notification: FitnessColors.recoveryGreen,
-  },
-};
-
 function AuthGate() {
   const { session, isLoading, isDemoMode } = useAuth();
+  const { colors } = useAppTheme();
+  const styles = useStyles();
 
   if (isLoading) {
     return (
       <View style={styles.loadingScreen}>
-        <ActivityIndicator size="large" color={FitnessColors.recoveryGreen} />
+        <ActivityIndicator size="large" color={colors.recoveryGreen} />
         <Text style={styles.loadingText}>Sitzung wird geprüft…</Text>
       </View>
     );
@@ -45,9 +34,15 @@ function AuthGate() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: FitnessColors.background },
+        contentStyle: { backgroundColor: colors.background },
       }}>
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen
+        name="settings"
+        options={{
+          animation: 'slide_from_right',
+        }}
+      />
       <Stack.Screen
         name="activity/[id]"
         options={{
@@ -82,17 +77,31 @@ function AuthGate() {
   );
 }
 
-export default function RootLayout() {
-  useEffect(() => {
-    SplashScreen.hideAsync();
-  }, []);
+function ThemedAppShell() {
+  const { colors, isDark } = useAppTheme();
+
+  const navigationTheme = useMemo(() => {
+    const baseTheme = isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...baseTheme,
+      colors: {
+        ...baseTheme.colors,
+        primary: colors.recoveryGreen,
+        background: colors.background,
+        card: colors.surface,
+        text: colors.textPrimary,
+        border: colors.border,
+        notification: colors.recoveryGreen,
+      },
+    };
+  }, [colors, isDark]);
 
   return (
-    <ThemeProvider value={FitnessDarkTheme}>
+    <ThemeProvider value={navigationTheme}>
       <AuthProvider>
         <SyncProvider>
           <RecoveryDataProvider>
-            <StatusBar style="light" />
+            <StatusBar style={isDark ? 'light' : 'dark'} />
             <AuthGate />
           </RecoveryDataProvider>
         </SyncProvider>
@@ -101,7 +110,19 @@ export default function RootLayout() {
   );
 }
 
-const styles = StyleSheet.create({
+export default function RootLayout() {
+  useEffect(() => {
+    SplashScreen.hideAsync();
+  }, []);
+
+  return (
+    <AppThemeProvider>
+      <ThemedAppShell />
+    </AppThemeProvider>
+  );
+}
+
+const useStyles = createThemedStyles((FitnessColors) => ({
   loadingScreen: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -114,4 +135,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.textSecondary,
     fontWeight: '600',
   },
-});
+}));

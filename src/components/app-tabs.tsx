@@ -1,22 +1,24 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
-import { FitnessColors } from '@/constants/fitness-theme';
+import { useAppTheme } from '@/context/theme-context';
 
 export default function AppTabs() {
+  const { colors, isDark } = useAppTheme();
+
   return (
     <NativeTabs
-      backgroundColor={FitnessColors.tabBarBackground}
-      blurEffect="systemChromeMaterialDark"
-      shadowColor={FitnessColors.tabBarBorder}
-      indicatorColor={FitnessColors.recoveryGreenSoft}
-      tintColor={FitnessColors.tabActive}
+      backgroundColor={colors.tabBarBackground}
+      blurEffect={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
+      shadowColor={colors.tabBarBorder}
+      indicatorColor={colors.recoveryGreenSoft}
+      tintColor={colors.tabActive}
       iconColor={{
-        default: FitnessColors.tabInactive,
-        selected: FitnessColors.tabActive,
+        default: colors.tabInactive,
+        selected: colors.tabActive,
       }}
       labelStyle={{
-        default: { color: FitnessColors.tabInactive, fontSize: 10, fontWeight: '600' },
-        selected: { color: FitnessColors.tabActive, fontSize: 10, fontWeight: '700' },
+        default: { color: colors.tabInactive, fontSize: 10, fontWeight: '600' },
+        selected: { color: colors.tabActive, fontSize: 10, fontWeight: '700' },
       }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Dashboard</NativeTabs.Trigger.Label>

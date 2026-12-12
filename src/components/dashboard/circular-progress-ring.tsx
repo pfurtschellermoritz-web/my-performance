@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { FitnessColors, getRecoveryColor, getRecoveryLabel } from '@/constants/fitness-theme';
+import { createThemedStyles, useAppTheme } from '@/context/theme-context';
 
 interface CircularProgressRingProps {
   value: number | null; // 0 - 100 oder null, wenn kein Wert vorliegt
@@ -22,6 +23,8 @@ export function CircularProgressRing({
   label = 'RECOVERY',
   statusText,
 }: CircularProgressRingProps) {
+  const { isDark } = useAppTheme();
+  const styles = useStyles();
   const hasValue = typeof value === 'number' && !Number.isNaN(value);
   const clamped = hasValue ? Math.max(0, Math.min(100, value)) : 0;
   const progress = clamped / 100;
@@ -165,8 +168,12 @@ export function CircularProgressRing({
             borderRadius: (size - strokeWidth * 2 - 12) / 2,
             borderStyle: hasValue ? 'solid' : 'dashed',
             borderColor: hasValue
-              ? 'rgba(255, 255, 255, 0.06)'
-              : 'rgba(255, 255, 255, 0.12)',
+              ? isDark
+                ? 'rgba(255, 255, 255, 0.06)'
+                : 'rgba(15, 23, 42, 0.08)'
+              : isDark
+                ? 'rgba(255, 255, 255, 0.12)'
+                : 'rgba(15, 23, 42, 0.16)',
           },
         ]}
       />
@@ -192,7 +199,7 @@ export function CircularProgressRing({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -261,4 +268,4 @@ const styles = StyleSheet.create({
     marginTop: 4,
     textAlign: 'center',
   },
-});
+}));

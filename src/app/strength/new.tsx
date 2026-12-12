@@ -6,7 +6,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -40,10 +39,12 @@ import {
   type StrengthTemplateRow,
   type StrengthWorkoutRow,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 type StartMode = 'manual' | 'strava' | 'template';
 
 export default function NewStrengthWorkoutScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { stravaActivities: cachedStrava } = useRecoveryData();
 
@@ -478,7 +479,7 @@ export default function NewStrengthWorkoutScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -719,4 +720,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Svg, {
   Circle,
   Defs,
@@ -10,7 +10,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
-import { FitnessColors } from '@/constants/fitness-theme';
+import { createThemedStyles, useAppTheme } from '@/context/theme-context';
 
 export interface SvgProgressRingProps {
   size: number;
@@ -35,11 +35,14 @@ export function SvgProgressRing({
   strokeWidth,
   progress,
   color,
-  trackColor = FitnessColors.surfaceSubtle,
+  trackColor,
   isPlaceholder = false,
   fullFrame = false,
   children,
 }: SvgProgressRingProps) {
+  const { colors, isDark } = useAppTheme();
+  const styles = useStyles();
+  const effectiveTrackColor = trackColor ?? colors.surfaceSubtle;
   const center = size / 2;
   const radius = Math.max(4, (size - strokeWidth) / 2);
   const circumference = 2 * Math.PI * radius;
@@ -48,6 +51,13 @@ export function SvgProgressRing({
   const effectiveProgress = fullFrame ? 1 : clamped;
   const strokeDashoffset = circumference * (1 - effectiveProgress);
   const innerRadius = Math.max(2, radius - strokeWidth / 2 - 4);
+  const innerStroke = isPlaceholder
+    ? isDark
+      ? 'rgba(255, 255, 255, 0.14)'
+      : 'rgba(15, 23, 42, 0.18)'
+    : isDark
+      ? 'rgba(255, 255, 255, 0.05)'
+      : 'rgba(15, 23, 42, 0.07)';
 
   return (
     <View style={[styles.ringRoot, { width: size, height: size }]}>
@@ -57,7 +67,7 @@ export function SvgProgressRing({
           cx={center}
           cy={center}
           r={radius}
-          stroke={trackColor}
+          stroke={effectiveTrackColor}
           strokeWidth={strokeWidth}
           fill="none"
         />
@@ -67,11 +77,7 @@ export function SvgProgressRing({
           cx={center}
           cy={center}
           r={innerRadius}
-          stroke={
-            isPlaceholder
-              ? 'rgba(255, 255, 255, 0.14)'
-              : 'rgba(255, 255, 255, 0.05)'
-          }
+          stroke={innerStroke}
           strokeWidth={1}
           strokeDasharray={isPlaceholder ? '3 4' : undefined}
           fill="none"
@@ -144,6 +150,7 @@ export function SvgSparkline({
   showAllDots = false,
   gradientId = 'sparkGrad',
 }: SvgSparklineProps) {
+  const { isDark } = useAppTheme();
   const validValues = points
     .map((p) => p.value)
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
@@ -219,7 +226,7 @@ export function SvgSparkline({
         y1={padY}
         x2={width - padX}
         y2={padY}
-        stroke="rgba(255,255,255,0.05)"
+        stroke={isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.08)'}
         strokeWidth={1}
       />
       <Line
@@ -227,7 +234,7 @@ export function SvgSparkline({
         y1={padY + plotH / 2}
         x2={width - padX}
         y2={padY + plotH / 2}
-        stroke="rgba(255,255,255,0.04)"
+        stroke={isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.06)'}
         strokeWidth={1}
       />
       <Line
@@ -235,7 +242,7 @@ export function SvgSparkline({
         y1={baselineY}
         x2={width - padX}
         y2={baselineY}
-        stroke="rgba(255,255,255,0.06)"
+        stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.10)'}
         strokeWidth={1}
       />
 
@@ -320,6 +327,8 @@ export function SvgMiniBarChart({
   minScale = 0,
   maxScale,
 }: SvgMiniBarChartProps) {
+  const { isDark } = useAppTheme();
+  const styles = useStyles();
   if (points.length === 0) return null;
 
   const validValues = points
@@ -343,7 +352,7 @@ export function SvgMiniBarChart({
           y1={chartH - 1}
           x2={viewW}
           y2={chartH - 1}
-          stroke="rgba(255,255,255,0.06)"
+          stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.10)'}
           strokeWidth={1}
         />
         {points.map((pt, idx) => {
@@ -357,7 +366,7 @@ export function SvgMiniBarChart({
                 width={barW}
                 height={2}
                 rx={1}
-                fill="rgba(255,255,255,0.08)"
+                fill={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.12)'}
               />
             );
           }
@@ -394,7 +403,7 @@ export function SvgMiniBarChart({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   ringRoot: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -428,4 +437,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.textPrimary,
     fontWeight: '700',
   },
-});
+}));

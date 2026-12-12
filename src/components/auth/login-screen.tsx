@@ -6,7 +6,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -20,8 +19,10 @@ import {
 } from '@/constants/fitness-theme';
 import { useAuth } from '@/context/auth-context';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { createThemedStyles } from '@/context/theme-context';
 
 export function LoginScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { signIn, enterDemoMode } = useAuth();
 
@@ -162,7 +163,7 @@ export function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -315,4 +316,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 300,
   },
-});
+}));

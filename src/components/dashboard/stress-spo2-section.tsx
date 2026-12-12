@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -11,6 +11,7 @@ import type { Spo2ViewData, StressViewData } from '@/data/dashboard-viewmodel';
 
 import { DashboardCard } from './dashboard-card';
 import { MetricBarChart, RangeGaugeBar } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface StressSpo2SectionProps {
   stress: StressViewData;
@@ -18,6 +19,7 @@ interface StressSpo2SectionProps {
 }
 
 export function StressSpo2Section({ stress, spo2 }: StressSpo2SectionProps) {
+  const styles = useStyles();
   return (
     <View style={styles.section}>
       {/* STRESS */}
@@ -186,7 +188,7 @@ export function StressSpo2Section({ stress, spo2 }: StressSpo2SectionProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   section: {
     gap: FitnessSpacing.xl,
   },
@@ -253,4 +255,4 @@ const styles = StyleSheet.create({
   mutedValue: {
     color: FitnessColors.textMuted,
   },
-});
+}));

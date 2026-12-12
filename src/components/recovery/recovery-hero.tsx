@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { CircularProgressRing } from '@/components/dashboard/circular-progress-ring';
 import {
@@ -9,12 +9,14 @@ import {
   FitnessSpacing,
 } from '@/constants/fitness-theme';
 import type { RecoveryHeroViewData } from '@/data/recovery-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecoveryHeroProps {
   data: RecoveryHeroViewData;
 }
 
 export function RecoveryHero({ data }: RecoveryHeroProps) {
+  const styles = useStyles();
   const overrideActive = data.safetyOverride.active;
   const isRestOverride =
     overrideActive && data.safetyOverride.maxRecommendedIntensity === 'rest';
@@ -150,7 +152,7 @@ export function RecoveryHero({ data }: RecoveryHeroProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     alignItems: 'center',
     gap: FitnessSpacing.md,
@@ -256,4 +258,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.recoveryYellow,
     marginTop: 2,
   },
-});
+}));

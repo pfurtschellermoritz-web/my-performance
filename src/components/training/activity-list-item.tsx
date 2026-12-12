@@ -1,6 +1,6 @@
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -18,6 +18,7 @@ import {
   type StravaActivityCategory,
   type StravaActivityRow,
 } from '@/services/strava';
+import { createThemedStyles } from '@/context/theme-context';
 
 function getCategoryVisuals(category: StravaActivityCategory): {
   color: string;
@@ -59,6 +60,7 @@ interface ActivityListItemProps {
 }
 
 export function ActivityListItem({ activity, onPress }: ActivityListItemProps) {
+  const styles = useStyles();
   const visual = getCategoryVisuals(activity.activity_category);
   const sportLabel = getGermanSportLabel(activity.sport_type);
   const categoryLabel = getGermanCategoryLabel(activity.activity_category);
@@ -152,7 +154,7 @@ export function ActivityListItem({ activity, onPress }: ActivityListItemProps) {
   return <View style={styles.card}>{cardBody}</View>;
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   card: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.xl,
@@ -263,4 +265,4 @@ const styles = StyleSheet.create({
   mutedValue: {
     color: FitnessColors.textMuted,
   },
-});
+}));

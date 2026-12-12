@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -26,6 +25,7 @@ import {
   type RunningCoachProfileInput,
   type RunningCoachProfileRow,
 } from '@/services/running-coach';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface CoachProfileEditorProps {
   initialProfile: RunningCoachProfileRow | null;
@@ -42,6 +42,7 @@ export function CoachProfileEditor({
   onSave,
   onCancel,
 }: CoachProfileEditorProps) {
+  const styles = useStyles();
   const [goalType, setGoalType] = useState<CoachGoalType>(
     initialProfile?.goal_type ?? 'general_fitness'
   );
@@ -292,7 +293,7 @@ export function CoachProfileEditor({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   form: {
     gap: FitnessSpacing.lg,
   },
@@ -464,4 +465,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

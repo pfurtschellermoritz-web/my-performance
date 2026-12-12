@@ -6,7 +6,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -49,6 +48,7 @@ import {
   loadStravaActivityDetail,
   type StravaActivityDetailRow,
 } from '@/services/strava-activity-detail';
+import { createThemedStyles } from '@/context/theme-context';
 
 function resolveAccentColor(accent?: ActivityDetailMetricItem['accent']): string | undefined {
   if (accent === 'green') return FitnessColors.recoveryGreen;
@@ -59,6 +59,7 @@ function resolveAccentColor(accent?: ActivityDetailMetricItem['accent']): string
 }
 
 export default function ActivityDetailScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const lookupKey = useMemo(() => parseActivityLookupKey(id), [id]);
@@ -504,7 +505,7 @@ export default function ActivityDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -782,4 +783,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

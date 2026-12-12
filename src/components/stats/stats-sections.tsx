@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   SvgMiniBarChart,
@@ -20,6 +20,7 @@ import type {
   TrainingProgressionData,
   Vo2MaxTrendData,
 } from '@/data/stats-analytics';
+import { createThemedStyles } from '@/context/theme-context';
 
 export function RunningStatsSection({
   running,
@@ -30,6 +31,7 @@ export function RunningStatsSection({
   comparison: PeriodComparisonSummary;
   periodLabel: string;
 }) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Laufstatistiken"
@@ -148,6 +150,7 @@ export function TrainingProgressionSection({
 }: {
   progression: TrainingProgressionData;
 }) {
+  const styles = useStyles();
   const [chartMode, setChartMode] = useState<ProgressionChartMode>('weekly_km');
 
   const modeOptions: { id: ProgressionChartMode; label: string }[] = [
@@ -279,6 +282,7 @@ export function PersonalRecordsSection({
   personalRecords: PersonalRecordsSummary;
   onOpenActivity: (activityId: string) => void;
 }) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Persönliche Bestleistungen"
@@ -348,6 +352,7 @@ export function PersonalRecordsSection({
 }
 
 export function Vo2MaxSection({ vo2Max }: { vo2Max: Vo2MaxTrendData }) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="VO₂max Entwicklung"
@@ -428,6 +433,7 @@ export function HealthTrendCard({
   trend: HealthMetricTrendData;
   color: string;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.healthCard}>
       <View style={styles.healthHeaderRow}>
@@ -474,7 +480,7 @@ export function HealthTrendCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -843,4 +849,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

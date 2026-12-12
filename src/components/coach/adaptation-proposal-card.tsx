@@ -3,7 +3,6 @@ import React from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -20,6 +19,7 @@ import {
   type AdaptationSessionTarget,
   type TrainingPlanAdaptationRow,
 } from '@/services/running-coach';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface AdaptationProposalCardProps {
   adaptation: TrainingPlanAdaptationRow;
@@ -47,6 +47,7 @@ export function AdaptationProposalCard({
   onAccept,
   onReject,
 }: AdaptationProposalCardProps) {
+  const styles = useStyles();
   const healthSignals = adaptation.health_signals?.signals ?? [];
   const safety = adaptation.safety_checks ?? {};
   const changes = Array.isArray(adaptation.proposed_changes) ? adaptation.proposed_changes : [];
@@ -197,7 +198,7 @@ export function AdaptationProposalCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   card: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.xl,
@@ -415,4 +416,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

@@ -3,7 +3,6 @@ import { SymbolView } from 'expo-symbols';
 import React from 'react';
 import {
   Pressable,
-  StyleSheet,
   Text,
   useWindowDimensions,
   View,
@@ -20,6 +19,7 @@ import type {
   TopRingsViewData,
 } from '@/data/dashboard-viewmodel';
 import type { DashboardRecoveryRingData } from '@/data/recovery-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface TopRingsOverviewProps {
   rings: TopRingsViewData;
@@ -69,6 +69,7 @@ function MiniScoreRing({
   onPress,
   accessibilityLabel,
 }: MiniRingProps) {
+  const styles = useStyles();
   const ringContent = (
     <>
       <SvgProgressRing
@@ -156,6 +157,7 @@ export function TopRingsOverview({
   recoveryRing,
   onPressRecovery,
 }: TopRingsOverviewProps) {
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const effectiveWidth = Math.min(width, 680);
   // Einheitliche Ringgröße für kleine (375px) bis große iPhone-Screens
@@ -287,7 +289,7 @@ export function TopRingsOverview({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     paddingTop: 4,
     paddingBottom: 2,
@@ -437,4 +439,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.75,
   },
-});
+}));

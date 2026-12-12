@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import {
   SvgMiniBarChart,
@@ -15,6 +15,7 @@ import type {
   StrengthStatsDashboardViewModel,
 } from '@/data/strength-stats-analytics';
 import { EQUIPMENT_LABELS, MUSCLE_GROUP_LABELS } from '@/types/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface StrengthStatsContainerProps {
   stats: StrengthStatsDashboardViewModel;
@@ -29,6 +30,7 @@ export function StrengthStatsContainer({
   errorMessage,
   onRetry,
 }: StrengthStatsContainerProps) {
+  const styles = useStyles();
   const [freqMode, setFreqMode] = useState<'week' | 'month'>('week');
   const [volMode, setVolMode] = useState<'week' | 'month' | 'trend'>('week');
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
@@ -484,7 +486,7 @@ export function StrengthStatsContainer({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     gap: FitnessSpacing.lg,
   },
@@ -799,4 +801,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

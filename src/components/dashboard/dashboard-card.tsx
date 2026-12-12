@@ -1,11 +1,12 @@
 import React from 'react';
-import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { StyleProp, Text, View, ViewStyle } from 'react-native';
 
 import {
   FitnessColors,
   FitnessRadius,
   FitnessSpacing,
 } from '@/constants/fitness-theme';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface DashboardCardProps {
   title?: string;
@@ -33,6 +34,7 @@ export function DashboardCard({
   children,
   style,
 }: DashboardCardProps) {
+  const styles = useStyles();
   return (
     <View style={[styles.section, style]}>
       {(title || badgeText || rightSlot) && (
@@ -63,7 +65,7 @@ export function DashboardCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   section: {
     borderTopWidth: 1,
     borderTopColor: FitnessColors.border,
@@ -104,4 +106,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.7,
   },
-});
+}));

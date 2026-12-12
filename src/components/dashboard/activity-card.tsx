@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -11,12 +11,14 @@ import { formatNumberDe, type ActivityViewData } from '@/data/dashboard-viewmode
 
 import { DashboardCard } from './dashboard-card';
 import { MetricBarChart, ProgressGoalBar } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface ActivityCardProps {
   data: ActivityViewData;
 }
 
 export function ActivityCard({ data }: ActivityCardProps) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Aktivität"
@@ -124,7 +126,7 @@ export function ActivityCard({ data }: ActivityCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   metricsWrap: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.lg,
@@ -209,4 +211,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-});
+}));

@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -20,6 +20,7 @@ import type {
 import { getTodayIsoVienna } from '@/services/strava';
 
 import { DashboardCard } from './dashboard-card';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecoveryCheckInCardProps {
   todayEntry: RecoveryCheckInRow | null;
@@ -63,6 +64,7 @@ export function RecoveryCheckInCard({
   onRetry,
   onOpenCheckIn,
 }: RecoveryCheckInCardProps) {
+  const styles = useStyles();
   const [showHistory, setShowHistory] = useState(false);
   const todayIso = getTodayIsoVienna();
 
@@ -299,7 +301,7 @@ export function RecoveryCheckInCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   stateBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -526,4 +528,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

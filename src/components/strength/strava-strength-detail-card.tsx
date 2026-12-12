@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import {
@@ -16,6 +16,7 @@ import {
   fetchStrengthWorkoutWithSets,
   type StrengthWorkoutWithSets,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface StravaStrengthDetailCardProps {
   activity: StravaActivityRow;
@@ -28,6 +29,7 @@ interface StravaStrengthDetailCardProps {
  * - Wenn bereits ein verknuepftes Workout existiert: laedt und zeigt alle Uebungen & Saetze.
  */
 export function StravaStrengthDetailCard({ activity }: StravaStrengthDetailCardProps) {
+  const styles = useStyles();
   const [linkedWorkout, setLinkedWorkout] = useState<StrengthWorkoutWithSets | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
@@ -178,7 +180,7 @@ export function StravaStrengthDetailCard({ activity }: StravaStrengthDetailCardP
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   loadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -268,4 +270,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

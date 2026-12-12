@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -37,6 +36,7 @@ import {
   type WeeklyPlanWorkout,
 } from '@/services/running-coach';
 import { formatPaceMinPerKm } from '@/services/strava';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface CurrentWeekCardProps {
   todayIso: string;
@@ -117,6 +117,7 @@ export function CurrentWeekCard({
   onMarkManualCompleted,
   onUndoManualCompletion,
 }: CurrentWeekCardProps) {
+  const styles = useStyles();
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
 
   // Adaptive Sessions aus training_plan_sessions anzeigen, sobald ein aktiver Plan existiert
@@ -476,7 +477,7 @@ export function CurrentWeekCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   weekHeaderMeta: {
     gap: 4,
   },
@@ -700,4 +701,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

@@ -1,11 +1,12 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   FitnessColors,
   FitnessRadius,
   FitnessSpacing,
 } from '@/constants/fitness-theme';
+import { createThemedStyles } from '@/context/theme-context';
 
 export type DashboardTimeRange = 'today' | '7d' | '30d';
 
@@ -30,6 +31,7 @@ export function TimeRangeSelector({
   onChange: (next: DashboardTimeRange) => void;
   counts?: { days7: number; days30: number };
 }) {
+  const styles = useStyles();
   const options: { id: DashboardTimeRange; label: string; sub?: string }[] = [
     { id: 'today', label: 'Heute' },
     {
@@ -96,6 +98,7 @@ export function MetricBarChart({
   emptyNote?: string;
   singleDayNote?: string;
 }) {
+  const styles = useStyles();
   const values = points.map((p) => p.value);
   const dataMin = values.length > 0 ? Math.min(...values) : 0;
   const dataMax = values.length > 0 ? Math.max(...values) : 100;
@@ -219,6 +222,7 @@ export function RangeGaugeBar({
   centerLabel?: string;
   rightLabel: string;
 }) {
+  const styles = useStyles();
   const span = Math.max(1, scaleMax - scaleMin);
   const clampPct = (val: number) =>
     Math.max(0, Math.min(100, ((val - scaleMin) / span) * 100));
@@ -283,6 +287,7 @@ export function ProgressGoalBar({
   accentColor: string;
   unit?: string;
 }) {
+  const styles = useStyles();
   if (target === null || target <= 0) {
     return null;
   }
@@ -314,7 +319,7 @@ export function ProgressGoalBar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors, isDark) => ({
   segmentContainer: {
     flexDirection: 'row',
     backgroundColor: FitnessColors.surface,
@@ -438,7 +443,7 @@ const styles = StyleSheet.create({
   },
   gridLine: {
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.07)',
   },
   barsRow: {
     flexDirection: 'row',
@@ -468,7 +473,7 @@ const styles = StyleSheet.create({
     maxWidth: 24,
     height: 58,
     borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(15, 23, 42, 0.06)',
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
@@ -556,4 +561,4 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: FitnessRadius.pill,
   },
-});
+}));

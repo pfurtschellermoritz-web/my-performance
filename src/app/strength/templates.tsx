@@ -8,7 +8,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -35,6 +34,7 @@ import {
   type StrengthTemplateExerciseItem,
   type StrengthTemplateRow,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 // Unverbindliche Namensideen fuer die Bedienung (werden niemals automatisch gespeichert)
 const TEMPLATE_NAME_SUGGESTIONS = [
@@ -55,6 +55,7 @@ interface DraftTemplateExercise {
 }
 
 export default function StrengthTemplatesScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
 
   const [templates, setTemplates] = useState<StrengthTemplateRow[]>([]);
@@ -601,7 +602,7 @@ export default function StrengthTemplatesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -984,4 +985,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

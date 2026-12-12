@@ -4,7 +4,6 @@ import {
   Modal,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -18,6 +17,7 @@ import {
 import { formatStrengthDate, formatStrengthDuration } from '@/data/strength-viewmodel';
 import { getGermanSportLabel, type StravaActivityRow } from '@/services/strava';
 import { findStravaLinkCandidates, type StrengthWorkoutRow } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface StravaLinkModalProps {
   visible: boolean;
@@ -40,6 +40,7 @@ export function StravaLinkModal({
   onSelectActivity,
   onClose,
 }: StravaLinkModalProps) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
 
   const linkedStravaIds = useMemo(() => {
@@ -187,7 +188,7 @@ export function StravaLinkModal({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -348,4 +349,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

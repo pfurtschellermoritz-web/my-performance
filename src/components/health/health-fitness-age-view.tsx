@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -44,6 +43,7 @@ import {
   fetchStrengthWorkouts,
   type StrengthWorkoutRow,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 const HISTORY_WINDOWS: readonly FitnessHistoryWindowDays[] = [30, 90, 365] as const;
 const REFERENCE_GROUPS: readonly FitnessReferenceGroup[] = [
@@ -141,6 +141,7 @@ export function HealthFitnessAgeView({
   healthRows,
   stravaActivities,
 }: HealthFitnessAgeViewProps) {
+  const styles = useStyles();
   const [profile, setProfile] = useState<LocalFitnessProfile | null>(null);
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [showProfileEditor, setShowProfileEditor] = useState(false);
@@ -1052,7 +1053,7 @@ export function HealthFitnessAgeView({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     gap: FitnessSpacing.md + 2,
   },
@@ -1665,4 +1666,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

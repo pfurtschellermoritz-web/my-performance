@@ -1,6 +1,51 @@
 import { Platform } from 'react-native';
 
-export const FitnessColors = {
+export type ResolvedThemeScheme = 'light' | 'dark';
+
+export interface FitnessColorPalette {
+  background: string;
+  surface: string;
+  surfaceElevated: string;
+  surfaceSubtle: string;
+  border: string;
+  borderStrong: string;
+
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+
+  recoveryGreen: string;
+  recoveryGreenSoft: string;
+  recoveryGreenBorder: string;
+
+  recoveryYellow: string;
+  recoveryYellowSoft: string;
+
+  recoveryRed: string;
+  recoveryRedSoft: string;
+
+  sleepDeep: string;
+  sleepRem: string;
+  sleepLight: string;
+  sleepAwake: string;
+  sleepSoft: string;
+
+  heartCoral: string;
+  heartCoralSoft: string;
+
+  trainingBlue: string;
+  trainingBlueSoft: string;
+
+  coachViolet: string;
+  coachVioletSoft: string;
+
+  tabBarBackground: string;
+  tabBarBorder: string;
+  tabInactive: string;
+  tabActive: string;
+}
+
+export const FitnessDarkColors: Readonly<FitnessColorPalette> = {
   background: '#000000',
   surface: '#0C0F14',
   surfaceElevated: '#13171F',
@@ -41,7 +86,64 @@ export const FitnessColors = {
   tabBarBorder: '#161B24',
   tabInactive: '#636E7E',
   tabActive: '#16E07B',
-} as const;
+};
+
+export const FitnessLightColors: Readonly<FitnessColorPalette> = {
+  background: '#F4F6FA',
+  surface: '#FFFFFF',
+  surfaceElevated: '#EEF2F7',
+  surfaceSubtle: '#E3E9F2',
+  border: '#DCE3EE',
+  borderStrong: '#C5D0E0',
+
+  textPrimary: '#0F172A',
+  textSecondary: '#475569',
+  textMuted: '#64748B',
+
+  recoveryGreen: '#0AA85B',
+  recoveryGreenSoft: 'rgba(10, 168, 91, 0.12)',
+  recoveryGreenBorder: 'rgba(10, 168, 91, 0.30)',
+
+  recoveryYellow: '#C88708',
+  recoveryYellowSoft: 'rgba(200, 135, 8, 0.12)',
+
+  recoveryRed: '#DC2626',
+  recoveryRedSoft: 'rgba(220, 38, 38, 0.12)',
+
+  sleepDeep: '#4F46E5',
+  sleepRem: '#0284C7',
+  sleepLight: '#64748B',
+  sleepAwake: '#EA580C',
+  sleepSoft: 'rgba(79, 70, 229, 0.12)',
+
+  heartCoral: '#E11D48',
+  heartCoralSoft: 'rgba(225, 29, 72, 0.12)',
+
+  trainingBlue: '#0284C7',
+  trainingBlueSoft: 'rgba(2, 132, 199, 0.12)',
+
+  coachViolet: '#7C3AED',
+  coachVioletSoft: 'rgba(124, 58, 237, 0.12)',
+
+  tabBarBackground: '#FFFFFF',
+  tabBarBorder: '#DCE3EE',
+  tabInactive: '#64748B',
+  tabActive: '#0AA85B',
+};
+
+/**
+ * Aktive globale Farbpalette (Standard: Dunkel).
+ * Wird zentral ueber `applyActiveFitnessTheme` (ThemeProvider) aktualisiert.
+ */
+export const FitnessColors: FitnessColorPalette = { ...FitnessDarkColors };
+
+export function getFitnessColors(scheme: ResolvedThemeScheme): Readonly<FitnessColorPalette> {
+  return scheme === 'light' ? FitnessLightColors : FitnessDarkColors;
+}
+
+export function applyActiveFitnessTheme(scheme: ResolvedThemeScheme): void {
+  Object.assign(FitnessColors, getFitnessColors(scheme));
+}
 
 export const FitnessSpacing = {
   xs: 4,

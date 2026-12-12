@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -19,6 +18,7 @@ import {
   formatRelativeAgeDe,
   formatSyncStatusTime,
 } from '@/services/sync-manager';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface AmazfitSyncCardProps {
   syncStatus: AmazfitSyncDisplayStatus;
@@ -62,6 +62,7 @@ export function AmazfitSyncCard({
   onWaitForWatch,
   onCancelWait,
 }: AmazfitSyncCardProps) {
+  const styles = useStyles();
   const [expanded, setExpanded] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -493,7 +494,7 @@ export function AmazfitSyncCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.lg,
@@ -857,4 +858,4 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: FitnessColors.textSecondary,
   },
-});
+}));

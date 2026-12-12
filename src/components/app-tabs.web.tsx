@@ -6,9 +6,10 @@ import {
   type TabTriggerSlotProps,
   type TabListProps,
 } from 'expo-router/ui';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
-import { FitnessColors, FitnessRadius, FitnessSpacing } from '@/constants/fitness-theme';
+import { FitnessRadius, FitnessSpacing } from '@/constants/fitness-theme';
+import { createThemedStyles } from '@/context/theme-context';
 
 export default function AppTabs() {
   return (
@@ -38,6 +39,7 @@ export default function AppTabs() {
 }
 
 function WebTabButton({ children, isFocused, ref: _ref, ...props }: TabTriggerSlotProps) {
+  const styles = useStyles();
   return (
     <Pressable {...props} style={({ pressed }) => [styles.tabButton, pressed && styles.pressed]}>
       <View style={[styles.tabPill, isFocused && styles.tabPillActive]}>
@@ -48,6 +50,7 @@ function WebTabButton({ children, isFocused, ref: _ref, ...props }: TabTriggerSl
 }
 
 function WebTabBar(props: TabListProps) {
+  const styles = useStyles();
   return (
     <View {...props} style={styles.barWrapper}>
       <View style={styles.barInner}>{props.children}</View>
@@ -55,7 +58,7 @@ function WebTabBar(props: TabListProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   barWrapper: {
     position: 'absolute',
     bottom: 0,
@@ -100,4 +103,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.tabActive,
     fontWeight: '700',
   },
-});
+}));

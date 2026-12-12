@@ -7,7 +7,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -56,6 +55,7 @@ import {
   type StrengthWorkoutRow,
   type StrengthWorkoutWithSets,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface SetDraft {
   localKey: string;
@@ -108,6 +108,7 @@ function resolveBadgeColors(tone: 'green' | 'blue' | 'violet' | 'yellow' | 'neut
 }
 
 export default function StrengthWorkoutDetailAndEditorScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { id, mode } = useLocalSearchParams<{ id?: string; mode?: string }>();
   const workoutId = Array.isArray(id) ? id[0] : (id ?? '');
@@ -1063,7 +1064,7 @@ export default function StrengthWorkoutDetailAndEditorScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -1588,4 +1589,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

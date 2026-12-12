@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import {
@@ -12,6 +12,7 @@ import type {
   CoachRecoveryFactorTile,
   CoachRecoveryOverviewData,
 } from '@/data/coach-recovery-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface CoachRecoveryCardProps {
   data: CoachRecoveryOverviewData;
@@ -20,6 +21,7 @@ interface CoachRecoveryCardProps {
 }
 
 function FactorTile({ tile }: { tile: CoachRecoveryFactorTile }) {
+  const styles = useStyles();
   return (
     <View style={styles.factorTile}>
       <View style={styles.factorHeader}>
@@ -49,6 +51,7 @@ export function CoachRecoveryCard({
   onOpenRecovery,
   onRetry,
 }: CoachRecoveryCardProps) {
+  const styles = useStyles();
   const backendBadgeColor =
     data.backendSyncStatus === 'synced'
       ? FitnessColors.recoveryGreen
@@ -217,7 +220,7 @@ export function CoachRecoveryCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   body: {
     gap: FitnessSpacing.md,
   },
@@ -454,4 +457,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.76,
   },
-});
+}));

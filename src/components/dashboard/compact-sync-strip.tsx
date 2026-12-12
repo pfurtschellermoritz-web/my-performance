@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -20,6 +19,7 @@ import type { AmazfitSyncSnapshotState } from '@/services/amazfit-sync';
 import { formatSyncStatusTime } from '@/services/sync-manager';
 
 import { AmazfitSyncCard } from './amazfit-sync-card';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface CompactSyncStripProps {
   // Strava
@@ -56,6 +56,7 @@ export function CompactSyncStrip({
   onWaitForWatch,
   onCancelWait,
 }: CompactSyncStripProps) {
+  const styles = useStyles();
   const [expanded, setExpanded] = useState(false);
 
   const amazfitDotColor =
@@ -158,7 +159,7 @@ export function CompactSyncStrip({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   wrapper: {
     gap: 8,
   },
@@ -216,4 +217,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

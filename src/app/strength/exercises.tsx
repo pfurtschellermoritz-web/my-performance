@@ -8,7 +8,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   TextInput,
@@ -35,8 +34,10 @@ import {
   type StrengthExerciseRow,
   type StrengthMuscleGroup,
 } from '@/services/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 export default function StrengthExercisesScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
 
   const [exercises, setExercises] = useState<StrengthExerciseRow[]>([]);
@@ -566,7 +567,7 @@ export default function StrengthExercisesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -944,4 +945,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

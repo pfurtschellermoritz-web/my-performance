@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -12,12 +12,14 @@ import type { TrainingViewData } from '@/data/dashboard-viewmodel';
 
 import { DashboardCard } from './dashboard-card';
 import { MetricBarChart } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface TrainingCardProps {
   data: TrainingViewData;
 }
 
 export function TrainingCard({ data }: TrainingCardProps) {
+  const styles = useStyles();
   const { strava } = data;
   const latest = strava.latestActivity;
 
@@ -321,7 +323,7 @@ export function TrainingCard({ data }: TrainingCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -708,4 +710,4 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 3,
   },
-});
+}));

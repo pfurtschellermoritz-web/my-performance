@@ -1,13 +1,13 @@
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  FitnessColors,
   FitnessRadius,
   FitnessSpacing,
 } from '@/constants/fitness-theme';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface PreviewHighlight {
   label: string;
@@ -39,6 +39,7 @@ export function SectionPlaceholder({
   highlights,
   plannedFeatures,
 }: SectionPlaceholderProps) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
 
   return (
@@ -86,7 +87,7 @@ export function SectionPlaceholder({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   scrollView: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -187,4 +188,4 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: FitnessColors.textPrimary,
   },
-});
+}));

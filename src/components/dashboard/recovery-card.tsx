@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -11,12 +11,14 @@ import type { RecoveryViewData } from '@/data/dashboard-viewmodel';
 
 import { DashboardCard } from './dashboard-card';
 import { MetricBarChart } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecoveryCardProps {
   data: RecoveryViewData;
 }
 
 export function RecoveryCard({ data }: RecoveryCardProps) {
+  const styles = useStyles();
   const hasScore = typeof data.score === 'number' && !Number.isNaN(data.score);
   const scoreColor = hasScore
     ? getRecoveryColor(data.score as number)
@@ -125,7 +127,7 @@ export function RecoveryCard({ data }: RecoveryCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   metricsPanel: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.lg,
@@ -215,4 +217,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-});
+}));

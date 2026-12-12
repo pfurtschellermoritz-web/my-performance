@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import {
@@ -19,6 +19,7 @@ import {
   type TrainingPlanRow,
   type TrainingPlanWeekRow,
 } from '@/services/running-coach';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface MarathonBlockOverviewProps {
   plan: TrainingPlanRow;
@@ -47,6 +48,7 @@ export function MarathonBlockOverview({
   weeks,
   currentWeek,
 }: MarathonBlockOverviewProps) {
+  const styles = useStyles();
   const [isListExpanded, setIsListExpanded] = useState(false);
   const [expandedWeekId, setExpandedWeekId] = useState<string | null>(currentWeek?.id ?? null);
 
@@ -243,7 +245,7 @@ export function MarathonBlockOverview({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   planTitle: {
     fontSize: 17,
     fontWeight: '800',
@@ -457,4 +459,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

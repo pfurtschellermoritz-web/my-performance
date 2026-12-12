@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -13,6 +13,7 @@ import type { HrvDataset } from '@/services/hrv-analytics';
 import { DashboardCard } from './dashboard-card';
 import { HrvSection } from './hrv-section';
 import { MetricBarChart, RangeGaugeBar } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface HeartRateCardProps {
   data: HeartRateViewData;
@@ -31,6 +32,7 @@ export function HeartRateCard({
   hrvMigrationPending = false,
   onOpenHrvModal,
 }: HeartRateCardProps) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Herzfrequenz & HRV"
@@ -164,7 +166,7 @@ export function HeartRateCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -288,4 +290,4 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
     color: FitnessColors.textMuted,
   },
-});
+}));

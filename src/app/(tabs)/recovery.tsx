@@ -6,7 +6,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -32,6 +31,7 @@ import {
   RecoveryTrainingLoadDetail,
 } from '@/components/recovery/recovery-metric-details';
 import { RecoveryTrendChart } from '@/components/recovery/recovery-trend-chart';
+import { SettingsButton } from '@/components/settings-button';
 import {
   FitnessColors,
   FitnessRadius,
@@ -39,6 +39,7 @@ import {
 } from '@/constants/fitness-theme';
 import { useAuth } from '@/context/auth-context';
 import { useRecoveryData } from '@/context/recovery-data-context';
+import { useAppTheme, createThemedStyles } from '@/context/theme-context';
 import {
   buildHealthDataQualityViewData,
   buildHealthSleepViewData,
@@ -58,7 +59,9 @@ const HEALTH_SEGMENTS: { id: HealthSegment; label: string }[] = [
 ];
 
 export default function RecoveryScreen() {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const { resolvedScheme } = useAppTheme();
   const { session, isDemoMode, exitDemoMode } = useAuth();
   const {
     referenceDate: todayIso,
@@ -107,16 +110,15 @@ export default function RecoveryScreen() {
     [checkInRows, checkInModalDate]
   );
 
-  const healthViewModel = useMemo(
-    () =>
-      buildHealthViewModel({
-        referenceDate: todayIso,
-        windowDays,
-        healthRows,
-        hrvDataset,
-      }),
-    [todayIso, windowDays, healthRows, hrvDataset]
-  );
+  const healthViewModel = useMemo(() => {
+    void resolvedScheme;
+    return buildHealthViewModel({
+      referenceDate: todayIso,
+      windowDays,
+      healthRows,
+      hrvDataset,
+    });
+  }, [resolvedScheme, todayIso, windowDays, healthRows, hrvDataset]);
 
   const sleepViewData = useMemo(
     () =>
@@ -168,21 +170,24 @@ export default function RecoveryScreen() {
             <Text style={styles.dateText}>{dateLabel} · HEALTH</Text>
             <Text style={styles.screenTitle}>Health &amp; Recovery</Text>
           </View>
-          <View style={styles.modePill}>
-            <View
-              style={[
-                styles.modeDot,
-                {
-                  backgroundColor:
-                    session && !isDemoMode
-                      ? FitnessColors.recoveryGreen
-                      : FitnessColors.recoveryYellow,
-                },
-              ]}
-            />
-            <Text style={styles.modeText}>
-              {session && !isDemoMode ? 'ECHTE DATEN' : 'DEMO-MODUS'}
-            </Text>
+          <View style={styles.headerRight}>
+            <View style={styles.modePill}>
+              <View
+                style={[
+                  styles.modeDot,
+                  {
+                    backgroundColor:
+                      session && !isDemoMode
+                        ? FitnessColors.recoveryGreen
+                        : FitnessColors.recoveryYellow,
+                  },
+                ]}
+              />
+              <Text style={styles.modeText}>
+                {session && !isDemoMode ? 'ECHTE DATEN' : 'DEMO-MODUS'}
+              </Text>
+            </View>
+            <SettingsButton />
           </View>
         </View>
 
@@ -381,7 +386,7 @@ export default function RecoveryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   root: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -414,6 +419,11 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: FitnessColors.textPrimary,
     marginTop: 2,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   modePill: {
     flexDirection: 'row',
@@ -552,4 +562,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -9,12 +9,14 @@ import {
   FitnessSpacing,
 } from '@/constants/fitness-theme';
 import type { RecommendationViewData } from '@/data/dashboard-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface RecommendationCardProps {
   data: RecommendationViewData;
 }
 
 export function RecommendationCard({ data }: RecommendationCardProps) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       <View style={styles.header}>
@@ -57,7 +59,7 @@ export function RecommendationCard({ data }: RecommendationCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   card: {
     backgroundColor: FitnessColors.surface,
     borderRadius: FitnessRadius.xl,
@@ -152,4 +154,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.background,
     letterSpacing: 0.2,
   },
-});
+}));

@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -13,6 +13,7 @@ import {
   formatStrengthDuration,
 } from '@/data/strength-viewmodel';
 import type { MergedStrengthEntry } from '@/types/strength';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface StrengthWorkoutCardProps {
   entry: MergedStrengthEntry;
@@ -56,6 +57,7 @@ function getTonePalette(tone: 'green' | 'blue' | 'violet' | 'yellow' | 'neutral'
 }
 
 export function StrengthWorkoutCard({ entry, onPress }: StrengthWorkoutCardProps) {
+  const styles = useStyles();
   const badge = buildStrengthOriginBadge(entry.origin);
   const palette = getTonePalette(badge.tone);
   const avgHr =
@@ -130,7 +132,7 @@ export function StrengthWorkoutCard({ entry, onPress }: StrengthWorkoutCardProps
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   card: {
     backgroundColor: FitnessColors.surface,
     borderWidth: 1,
@@ -217,4 +219,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

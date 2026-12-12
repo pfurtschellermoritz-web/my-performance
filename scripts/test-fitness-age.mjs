@@ -466,7 +466,7 @@ test('12. UI-Integration & Regression: recovery.tsx, 6 Segmente & kein Geburtsda
     'utf8'
   );
 
-  assert.match(recoverySrc, /id:\s*'fitness_age',\s*label:\s*'Fitness Age'/);
+  assert.match(recoverySrc, /id:\s*'fitness_age',\s*label:\s*'Fitness'/);
   assert.match(recoverySrc, /<HealthFitnessAgeView/);
   assert.match(recoverySrc, /<RecoveryHero/);
   assert.match(recoverySrc, /<HealthVitalsView/);

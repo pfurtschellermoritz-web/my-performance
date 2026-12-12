@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -9,12 +9,14 @@ import {
 import type { PeriodSummaryViewData } from '@/data/dashboard-viewmodel';
 
 import { DashboardCard } from './dashboard-card';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface PeriodSummaryCardProps {
   data: PeriodSummaryViewData;
 }
 
 export function PeriodSummaryCard({ data }: PeriodSummaryCardProps) {
+  const styles = useStyles();
   const fillPct = Math.min(100, Math.round((data.trackedDays / Math.max(1, data.targetDays)) * 100));
 
   return (
@@ -76,7 +78,7 @@ export function PeriodSummaryCard({ data }: PeriodSummaryCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   dateSpan: {
     fontSize: 14,
     fontWeight: '700',
@@ -162,4 +164,4 @@ const styles = StyleSheet.create({
   mutedValue: {
     color: FitnessColors.textMuted,
   },
-});
+}));

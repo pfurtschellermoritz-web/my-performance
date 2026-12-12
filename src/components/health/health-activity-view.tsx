@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { SvgMiniBarChart, SvgSparkline } from '@/components/charts/svg-charts';
 import { ProgressGoalBar } from '@/components/dashboard/metric-charts';
@@ -13,6 +13,7 @@ import type {
   HealthActivityViewData,
   HealthTimeWindow,
 } from '@/data/health-viewmodel';
+import { createThemedStyles } from '@/context/theme-context';
 
 const WINDOWS: HealthTimeWindow[] = [7, 30, 90];
 
@@ -25,6 +26,7 @@ export function HealthActivityView({
   data,
   onChangeWindow,
 }: HealthActivityViewProps) {
+  const styles = useStyles();
   return (
     <View style={styles.container}>
       {/* Transparente Quellenzeile */}
@@ -372,7 +374,7 @@ export function HealthActivityView({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     gap: FitnessSpacing.md + 2,
   },
@@ -647,4 +649,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.76,
   },
-});
+}));

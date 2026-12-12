@@ -2,7 +2,6 @@ import { SymbolView } from 'expo-symbols';
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
-  StyleSheet,
   Text,
   useWindowDimensions,
   View,
@@ -25,6 +24,7 @@ import {
 import { getTodayIsoVienna } from '@/services/strava';
 
 import { MetricBarChart, type ChartDataPoint } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface HrvSectionProps {
   dataset: HrvDataset;
@@ -49,6 +49,7 @@ export function HrvSection({
   migrationPending = false,
   onOpenModal,
 }: HrvSectionProps) {
+  const styles = useStyles();
   const [trendWindow, setTrendWindow] = useState<HrvTrendWindowDays>(7);
   const { width } = useWindowDimensions();
   const maxVisibleBars = width < 400 ? 7 : 10;
@@ -330,7 +331,7 @@ export function HrvSection({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   container: {
     marginTop: FitnessSpacing.lg,
     paddingTop: FitnessSpacing.lg,
@@ -576,4 +577,4 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: FitnessColors.textSecondary,
   },
-});
+}));

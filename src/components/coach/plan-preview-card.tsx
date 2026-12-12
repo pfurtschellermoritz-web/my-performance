@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -34,6 +33,7 @@ import {
   type GenerateCoachResponse,
   type TrainingPlanSessionRow,
 } from '@/services/running-coach';
+import { createThemedStyles } from '@/context/theme-context';
 
 function getPreviewWeekTypeStyle(weekType: CoachWeekType): { color: string; bg: string } {
   switch (weekType) {
@@ -72,6 +72,7 @@ function PreviewDaySessionCard({
   session: TrainingPlanSessionRow;
   highlightRace?: boolean;
 }) {
+  const styles = useStyles();
   const cat = getWorkoutCategoryDe(session.workout_type);
   const isRaceSession = isMarathonRaceSession(session);
   const isRest = cat.kind === 'rest';
@@ -207,6 +208,7 @@ export function PlanPreviewCard({
   onActivate,
   onDiscard,
 }: PlanPreviewCardProps) {
+  const styles = useStyles();
   const [showWeeks, setShowWeeks] = useState(true);
   const [expandedWeekIds, setExpandedWeekIds] = useState<Record<string, boolean>>({});
 
@@ -616,7 +618,7 @@ export function PlanPreviewCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors, isDark) => ({
   previewBorder: {
     borderColor: 'rgba(245, 197, 66, 0.45)',
   },
@@ -898,7 +900,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(245, 197, 66, 0.1)',
   },
   dayCardRest: {
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.02)' : FitnessColors.surfaceElevated,
     borderRadius: FitnessRadius.sm,
     borderWidth: 1,
     borderColor: FitnessColors.border,
@@ -1162,4 +1164,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

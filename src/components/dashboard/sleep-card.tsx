@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   FitnessColors,
@@ -11,12 +11,14 @@ import type { SleepViewData } from '@/data/dashboard-viewmodel';
 
 import { DashboardCard } from './dashboard-card';
 import { MetricBarChart } from './metric-charts';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface SleepCardProps {
   data: SleepViewData;
 }
 
 export function SleepCard({ data }: SleepCardProps) {
+  const styles = useStyles();
   return (
     <DashboardCard
       title="Schlaf"
@@ -108,7 +110,7 @@ export function SleepCard({ data }: SleepCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -234,4 +236,4 @@ const styles = StyleSheet.create({
     color: FitnessColors.sleepRem,
     fontWeight: '600',
   },
-});
+}));

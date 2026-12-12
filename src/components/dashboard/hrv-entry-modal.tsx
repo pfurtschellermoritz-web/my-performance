@@ -9,7 +9,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -42,6 +41,7 @@ import {
 } from '@/services/hrv-analytics';
 import { getTodayIsoVienna } from '@/services/strava';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createThemedStyles } from '@/context/theme-context';
 
 export type HrvModalMode = 'daily' | 'measurements';
 
@@ -88,6 +88,7 @@ export function HrvEntryModal({
   onClose,
   onChanged,
 }: HrvEntryModalProps) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const todayIso = getTodayIsoVienna();
   const [mode, setMode] = useState<HrvModalMode>(initialMode);
@@ -741,7 +742,7 @@ export function HrvEntryModal({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   modalRoot: {
     flex: 1,
     backgroundColor: FitnessColors.background,
@@ -1140,4 +1141,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));

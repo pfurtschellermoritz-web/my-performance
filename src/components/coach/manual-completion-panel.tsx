@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -18,6 +17,7 @@ import {
   parseOptionalManualDuration,
   type TrainingPlanSessionRow,
 } from '@/services/running-coach';
+import { createThemedStyles } from '@/context/theme-context';
 
 interface ManualCompletionPanelProps {
   session: TrainingPlanSessionRow;
@@ -37,6 +37,7 @@ export function ManualCompletionPanel({
   onSubmit,
   onCancel,
 }: ManualCompletionPanelProps) {
+  const styles = useStyles();
   const allowDistance = isDistanceEligibleWorkout(session.workout_type);
 
   const [durationInput, setDurationInput] = useState(
@@ -155,7 +156,7 @@ export function ManualCompletionPanel({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((FitnessColors) => ({
   panel: {
     marginTop: 8,
     backgroundColor: FitnessColors.surface,
@@ -239,4 +240,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+}));
