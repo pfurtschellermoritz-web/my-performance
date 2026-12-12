@@ -368,8 +368,7 @@ export function formatStravaSyncSuccessMessage(result: StravaSyncResult): string
   return `Synchronisierung abgeschlossen: ${result.upsertedCount} Aktivitäten verarbeitet (${result.totalActivityCount} gesamt gespeichert).`;
 }
 
-export function getTodayIsoVienna(): string {
-  const now = new Date();
+export function getTodayIsoVienna(now: Date = new Date()): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Europe/Vienna',

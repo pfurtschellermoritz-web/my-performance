@@ -3,6 +3,7 @@ import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Platform,
   Pressable,
   RefreshControl,
@@ -50,12 +51,12 @@ import {
 import { DASHBOARD_DATA, getFormattedGermanDate } from '@/data/mock-dashboard';
 import { buildDashboardRecoveryRingData } from '@/data/recovery-viewmodel';
 import {
-  fetchLatestRunningCoachRecommendations,
-  type DailyRecommendationWorkout,
-  type RunningCoachRecommendationRow,
+  fetchActiveAdaptivePlan,
+  type ActiveAdaptivePlanBundle,
 } from '@/services/running-coach';
 import {
   getStravaConnectionStatus,
+  getTodayIsoVienna,
   type StravaConnectionStatus,
 } from '@/services/strava';
 
@@ -95,11 +96,15 @@ export default function DashboardScreen() {
     applyRecoveryCheckIn,
     refreshRecoveryData,
   } = useRecoveryData();
-  const dateLabel = getFormattedGermanDate();
+  const [liveTodayIso, setLiveTodayIso] = useState<string>(() => getTodayIsoVienna());
+  const effectiveTodayIso = liveTodayIso || todayIso;
+  const dateLabel = useMemo(() => {
+    void effectiveTodayIso;
+    return getFormattedGermanDate();
+  }, [effectiveTodayIso]);
 
   const [stravaStatus, setStravaStatus] = useState<StravaConnectionStatus | null>(null);
-  const [coachDaily, setCoachDaily] =
-    useState<RunningCoachRecommendationRow<DailyRecommendationWorkout> | null>(null);
+  const [activeCoachPlan, setActiveCoachPlan] = useState<ActiveAdaptivePlanBundle | null>(null);
   const [hrvModalVisible, setHrvModalVisible] = useState(false);
   const [hrvModalMode, setHrvModalMode] = useState<HrvModalMode>('daily');
   const [hrvModalDate, setHrvModalDate] = useState<string | undefined>(undefined);
@@ -114,7 +119,7 @@ export default function DashboardScreen() {
     async (options?: { force?: boolean }) => {
       if (!session || isDemoMode) {
         setStravaStatus(null);
-        setCoachDaily(null);
+        setActiveCoachPlan(null);
         extrasLoadedAtRef.current = 0;
         return;
       }
@@ -123,17 +128,17 @@ export default function DashboardScreen() {
         return;
       }
 
-      const [stravaStatusRes, coachRes] = await Promise.allSettled([
+      const [stravaStatusRes, activePlanRes] = await Promise.allSettled([
         getStravaConnectionStatus(),
-        fetchLatestRunningCoachRecommendations(),
+        fetchActiveAdaptivePlan(session.user.id),
       ]);
 
       if (stravaStatusRes.status === 'fulfilled') {
         setStravaStatus(stravaStatusRes.value);
       }
 
-      if (coachRes.status === 'fulfilled') {
-        setCoachDaily(coachRes.value.daily);
+      if (activePlanRes.status === 'fulfilled') {
+        setActiveCoachPlan(activePlanRes.value);
       }
 
       extrasLoadedAtRef.current = Date.now();
@@ -145,7 +150,7 @@ export default function DashboardScreen() {
     async (mode: 'initial' | 'refresh' | 'silent', options?: { force?: boolean }) => {
       if (!session || isDemoMode) {
         setStravaStatus(null);
-        setCoachDaily(null);
+        setActiveCoachPlan(null);
         setIsRefreshing(false);
         return;
       }
@@ -187,6 +192,8 @@ export default function DashboardScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      const currentVienna = getTodayIsoVienna();
+      setLiveTodayIso((prev) => (prev !== currentVienna ? currentVienna : prev));
       if (!session || isDemoMode) {
         void loadDashboardExtras();
         return;
@@ -194,6 +201,35 @@ export default function DashboardScreen() {
       void loadDashboardData(hasRecoveryLoadedOnce ? 'silent' : 'initial');
     }, [session, isDemoMode, hasRecoveryLoadedOnce, loadDashboardData, loadDashboardExtras])
   );
+
+  // Tageswechsel ueber Mitternacht (Europe/Vienna) & Rueckkehr in den Vordergrund erkennen
+  useEffect(() => {
+    const syncViennaDay = (forceRefreshOnForeground = false) => {
+      const currentVienna = getTodayIsoVienna();
+      setLiveTodayIso((prev) => {
+        const dayChanged = prev !== currentVienna;
+        if ((dayChanged || forceRefreshOnForeground) && session && !isDemoMode) {
+          void loadDashboardData('silent', { force: dayChanged });
+        }
+        return dayChanged ? currentVienna : prev;
+      });
+    };
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncViennaDay(true);
+      }
+    });
+
+    const intervalId = setInterval(() => {
+      syncViennaDay(false);
+    }, 30_000);
+
+    return () => {
+      appStateSub.remove();
+      clearInterval(intervalId);
+    };
+  }, [session, isDemoMode, loadDashboardData]);
 
   useEffect(() => {
     if ((syncRevision > 0 || amazfitRevision > 0) && session && !isDemoMode) {
@@ -218,8 +254,9 @@ export default function DashboardScreen() {
         status: stravaStatus,
         latestActivity: latestStravaActivity,
       },
-      coachDaily,
-      recoveryHero
+      activeCoachPlan,
+      recoveryHero,
+      effectiveTodayIso
     );
   }, [
     isDemoMode,
@@ -227,8 +264,9 @@ export default function DashboardScreen() {
     rows,
     stravaStatus,
     latestStravaActivity,
-    coachDaily,
+    activeCoachPlan,
     recoveryHero,
+    effectiveTodayIso,
   ]);
 
   const recoveryRing = useMemo(

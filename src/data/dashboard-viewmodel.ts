@@ -16,9 +16,9 @@ import {
 import {
   formatShortDateDe as formatCoachShortDate,
   getIntensityLabel,
-  isRecommendationFromToday,
-  type DailyRecommendationWorkout,
-  type RunningCoachRecommendationRow,
+  type ActiveAdaptivePlanBundle,
+  type TrainingPlanSessionRow,
+  type TrainingPlanWeekRow,
 } from '@/services/running-coach';
 import {
   formatActivityDateTime,
@@ -665,51 +665,140 @@ function buildLatestStravaWorkoutView(
   };
 }
 
-function buildCoachRecommendationPreview(
-  coachDaily: RunningCoachRecommendationRow<DailyRecommendationWorkout> | null | undefined,
-  fallback: RecommendationViewData
-): RecommendationViewData {
-  const workout = coachDaily?.workout_json;
-  if (!coachDaily || !workout) {
-    return fallback;
+function buildSessionDescription(
+  session: TrainingPlanSessionRow,
+  week: TrainingPlanWeekRow | null
+): string {
+  const parts: string[] = [];
+  if (session.notes && session.notes.trim().length > 0) {
+    parts.push(session.notes.trim());
+  }
+  const hasRealPace =
+    session.workout_type !== 'rest' &&
+    session.workout_type !== 'strength' &&
+    session.target_pace_range &&
+    session.target_pace_range !== 'Kein Tempo-Ziel';
+  if (hasRealPace) {
+    parts.push(`Tempo: ${session.target_pace_range}`);
+  }
+  if (session.target_hr_hint && session.target_hr_hint.trim().length > 0) {
+    parts.push(`HF: ${session.target_hr_hint.trim()}`);
+  }
+  if (parts.length > 0) {
+    return parts.join(' · ');
+  }
+  if (week?.focus_summary && week.focus_summary.trim().length > 0) {
+    return week.focus_summary.trim();
+  }
+  if (session.workout_type === 'rest') {
+    return 'Heute steht laut aktivem Laufplan ein geplanter Ruhetag zur Erholung an.';
+  }
+  return 'Geplante Einheit aus deinem aktiven KI-Laufplan.';
+}
+
+/**
+ * Loest die Dashboard-Karte "KI-Laufcoach" strikt aus derselben Quelle der Wahrheit
+ * wie der KI-Laufcoach-Tab (`ActiveAdaptivePlanBundle`) fuer exakt `todayIso` (Europe/Vienna) auf.
+ *
+ * Regeln:
+ * - Nur eine Einheit mit `session_date === todayIso` wird angezeigt (niemals gestern/morgen).
+ * - Expliziter Ruhetag (`workout_type === 'rest'`) wird als Ruhetag angezeigt.
+ * - Bei aktivem Plan ohne heutigen Eintrag: neutraler Hinweis.
+ * - Bei fehlendem aktivem Plan: neutraler Hinweis (niemals veraltete gespeicherte Eintraege).
+ */
+export function buildTodayCoachPlanPreview(params: {
+  activePlan: ActiveAdaptivePlanBundle | null | undefined;
+  todayIso: string;
+}): { recommendation: RecommendationViewData; coachHint: string | null } {
+  const { activePlan, todayIso } = params;
+  const shortToday = formatCoachShortDate(todayIso);
+
+  if (!activePlan || !activePlan.plan || activePlan.plan.status !== 'active') {
+    return {
+      recommendation: {
+        badge: `KI-LAUFCOACH · ${shortToday}`,
+        workoutType: 'Kein aktiver Plan',
+        title: 'Kein aktiver Laufplan',
+        description:
+          'Erstelle oder aktiviere deinen Trainingsplan im KI-Laufcoach, um hier täglich deine geplante Einheit zu sehen.',
+        targets: [
+          { label: 'Einheit', value: '–' },
+          { label: 'Intensität', value: '–' },
+          { label: 'Fokus', value: 'Plan starten' },
+        ],
+      },
+      coachHint: null,
+    };
   }
 
-  const isToday = isRecommendationFromToday(coachDaily.recommendation_date);
-  const badge = isToday
-    ? 'KI-LAUFCOACH · HEUTE'
-    : `KI-LAUFCOACH · ${formatCoachShortDate(coachDaily.recommendation_date)}`;
+  const sessions =
+    activePlan.allSessions.length > 0
+      ? activePlan.allSessions
+      : activePlan.currentWeekSessions;
 
-  const isRest = workout.workoutType === 'rest';
+  const todaySession = sessions.find((s) => s.session_date === todayIso) ?? null;
+  const todayWeek =
+    (todaySession
+      ? activePlan.weeks.find((w) => w.id === todaySession.week_id)
+      : activePlan.weeks.find((w) => w.start_date <= todayIso && w.end_date >= todayIso)) ??
+    null;
+
+  const weekPrefix = todayWeek ? `Woche ${todayWeek.week_number} · ` : '';
+
+  if (!todaySession) {
+    return {
+      recommendation: {
+        badge: `KI-LAUFCOACH · HEUTE (${shortToday})`,
+        workoutType: `${weekPrefix}Keine Einheit geplant`,
+        title: 'Heute keine Einheit im Plan',
+        description: `Für heute (${shortToday}) ist im aktiven Laufplan weder eine Trainingseinheit noch ein Ruhetag hinterlegt.`,
+        targets: [
+          { label: 'Einheit', value: 'Offen' },
+          { label: 'Intensität', value: '–' },
+          { label: 'Fokus', value: todayWeek ? `Woche ${todayWeek.week_number}` : 'Plan öffnen' },
+        ],
+      },
+      coachHint: null,
+    };
+  }
+
+  const isRest = todaySession.workout_type === 'rest';
+  const hasDistance = !isRest && Number(todaySession.target_distance_km) > 0;
+  const durationVal =
+    Number(todaySession.target_duration_min) > 0
+      ? `${Math.round(Number(todaySession.target_duration_min))} Min.`
+      : '–';
+
   const targets = isRest
     ? [
         { label: 'Einheit', value: 'Ruhetag' },
-        { label: 'Intensität', value: getIntensityLabel(workout.intensity) },
+        { label: 'Intensität', value: getIntensityLabel(todaySession.intensity) },
         { label: 'Fokus', value: 'Erholung' },
       ]
-    : [
-        {
-          label: 'Distanz',
-          value:
-            workout.targetDistanceKm > 0
-              ? `${workout.targetDistanceKm.toFixed(1).replace('.', ',')} km`
-              : '–',
-        },
-        {
-          label: 'Dauer',
-          value: workout.targetDurationMin > 0 ? `${workout.targetDurationMin} Min.` : '–',
-        },
-        {
-          label: 'Intensität',
-          value: getIntensityLabel(workout.intensity),
-        },
-      ];
+    : hasDistance
+      ? [
+          {
+            label: 'Distanz',
+            value: `${Number(todaySession.target_distance_km).toFixed(1).replace('.', ',')} km`,
+          },
+          { label: 'Dauer', value: durationVal },
+          { label: 'Intensität', value: getIntensityLabel(todaySession.intensity) },
+        ]
+      : [
+          { label: 'Einheit', value: todaySession.workout_type_label || 'Training' },
+          { label: 'Dauer', value: durationVal },
+          { label: 'Intensität', value: getIntensityLabel(todaySession.intensity) },
+        ];
 
   return {
-    badge,
-    workoutType: workout.workoutTypeLabel,
-    title: workout.title,
-    description: workout.summary,
-    targets,
+    recommendation: {
+      badge: `KI-LAUFCOACH · HEUTE (${shortToday})`,
+      workoutType: `${weekPrefix}${isRest ? 'Ruhetag' : todaySession.workout_type_label}`,
+      title: todaySession.title || (isRest ? 'Geplanter Ruhetag' : todaySession.workout_type_label),
+      description: buildSessionDescription(todaySession, todayWeek),
+      targets,
+    },
+    coachHint: todaySession.title || (isRest ? 'Ruhetag' : todaySession.workout_type_label),
   };
 }
 
@@ -717,8 +806,9 @@ export function buildLiveDashboardViewModel(
   allRowsDescending: DailyHealthMetricRow[],
   timeRange: DashboardTimeRange = 'today',
   stravaContext?: LiveStravaContext,
-  coachDaily?: RunningCoachRecommendationRow<DailyRecommendationWorkout> | null,
-  recoveryHero?: RecoveryHeroViewData | null
+  activePlan?: ActiveAdaptivePlanBundle | null,
+  recoveryHero?: RecoveryHeroViewData | null,
+  todayIsoOverride?: string
 ): DashboardViewModel {
   // Echte Amazfit-/Gesundheitszeilen strikt von reinen Strava-only-Zeilen trennen,
   // damit ein Strava-Sync vor dem Uhr-Upload niemals Schlaf-, Puls- oder Stressdaten verdraengt.
@@ -728,10 +818,11 @@ export function buildLiveDashboardViewModel(
   const activeRows = timeRange === '30d' ? rows30 : rows7;
   const counts = { days7: rows7.length, days30: rows30.length };
 
-  const todayIso = getTodayIsoVienna();
+  const todayIso = todayIsoOverride ?? getTodayIsoVienna();
   const todayRow = allRowsDescending.find((r) => r.metric_date === todayIso) ?? null;
   const stravaConnected = Boolean(stravaContext?.status?.is_connected);
   const latestStravaView = buildLatestStravaWorkoutView(stravaContext?.latestActivity ?? null);
+  const coachTodayPreview = buildTodayCoachPlanPreview({ activePlan, todayIso });
 
   const hasTodayStrava = Boolean(
     todayRow &&
@@ -782,7 +873,7 @@ export function buildLiveDashboardViewModel(
         sleepDuration: '—',
         restingHr: '—',
         steps: '—',
-        coachHint: coachDaily?.workout_json?.title ?? null,
+        coachHint: coachTodayPreview.coachHint,
       },
       headerOverview: [
         { label: 'SCHLAF', value: '—' },
@@ -921,18 +1012,7 @@ export function buildLiveDashboardViewModel(
         loadTrendPoints: [],
         strava: stravaSummary,
       },
-      recommendation: buildCoachRecommendationPreview(coachDaily, {
-        badge: 'TAGESEMPFEHLUNG',
-        workoutType: 'Wartet auf Basisdaten',
-        title: 'Noch keine Daten vorhanden',
-        description:
-          'Sobald deine Amazfit Balance 2 Daten synchronisiert hat, werden deine echten Werte hier zusammengefasst.',
-        targets: [
-          { label: 'Recovery', value: 'In Planung' },
-          { label: 'HRV', value: 'Nicht verfügbar' },
-          { label: 'Quelle', value: 'Supabase' },
-        ],
-      }),
+      recommendation: coachTodayPreview.recommendation,
       recentDays: [],
     };
   }
@@ -1398,40 +1478,8 @@ export function buildLiveDashboardViewModel(
     strava: stravaSummary,
   };
 
-  // --- 8. Datenbasierter Status / Tagesempfehlung ---
-  const summaryParts: string[] = [];
-  if (sleepTotal !== null) summaryParts.push(`Schlaf ${formatMinutesShort(sleepTotal)}`);
-  if (latest.resting_hr_bpm !== null) summaryParts.push(`Ruhepuls ${latest.resting_hr_bpm} bpm`);
-  if (latest.training_load !== null) summaryParts.push(`Load ${latest.training_load}`);
-  if (latest.steps !== null) summaryParts.push(`${formatNumberDe(latest.steps)} Schritte`);
-
-  const fallbackRecommendation: RecommendationViewData = {
-    badge: 'KI-LAUFCOACH BEREIT',
-    workoutType: 'Noch nicht generiert',
-    title: 'Deine echten Basisdaten sind bereit',
-    description:
-      summaryParts.length > 0
-        ? `Aktuelle Basiswerte vom ${formatShortGermanDate(latest.metric_date)}: ${summaryParts.join(
-            ' · '
-          )}. Öffne den KI-Laufcoach, um deine persönliche Tagesempfehlung und deinen 7-Tage-Plan zu generieren.`
-        : `Öffne den KI-Laufcoach, um auf Basis deiner gespeicherten Strava- und Amazfit-Daten eine persönliche Tagesempfehlung zu erstellen.`,
-    targets: [
-      {
-        label: 'Ruhepuls',
-        value: latest.resting_hr_bpm !== null ? `${latest.resting_hr_bpm} bpm` : '–',
-      },
-      {
-        label: 'VO2max',
-        value: latest.vo2_max !== null ? String(latest.vo2_max) : '–',
-      },
-      {
-        label: 'Schritte',
-        value: latest.steps !== null ? formatNumberDe(latest.steps) : '–',
-      },
-    ],
-  };
-
-  const recommendation = buildCoachRecommendationPreview(coachDaily, fallbackRecommendation);
+  // --- 8. Heutige geplante Einheit aus dem aktiven KI-Laufplan ---
+  const recommendation = coachTodayPreview.recommendation;
 
   // --- 9. Tagesliste (neuester Tag zuerst) ---
   const recentDays: RecentDaySummary[] = activeRows.map((row) => ({
@@ -1501,7 +1549,7 @@ export function buildLiveDashboardViewModel(
       restingHr:
         latest.resting_hr_bpm !== null ? `${latest.resting_hr_bpm} bpm` : '—',
       steps: latest.steps !== null ? formatNumberDe(latest.steps) : '—',
-      coachHint: coachDaily?.workout_json?.title ?? null,
+      coachHint: coachTodayPreview.coachHint,
     },
     headerOverview,
     periodSummary,
