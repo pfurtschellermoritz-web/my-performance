@@ -29,6 +29,7 @@ import {
   formatSetWeight,
   formatStrengthDate,
   formatStrengthDuration,
+  formatStrengthStartTimeVienna,
   parseOptionalDecimalInput,
   parsePositiveIntInput,
   type ExercisePreviousPerformance,
@@ -146,38 +147,67 @@ export default function StrengthWorkoutDetailAndEditorScreen() {
 
   const inFlightLoadRef = useRef(false);
 
-  const syncDraftsFromData = useCallback((loaded: StrengthWorkoutWithSets) => {
-    setMetaTitle(loaded.workout.title);
-    setMetaDate(loaded.workout.workout_date);
-    setMetaDurationText(
-      loaded.workout.duration_min !== null ? String(loaded.workout.duration_min) : ''
-    );
-    setMetaNotes(loaded.workout.notes ?? '');
+  const syncDraftsFromData = useCallback(
+    (
+      loaded: StrengthWorkoutWithSets,
+      options?: { preserveMetaAndOtherExercises?: boolean; syncedExerciseId?: string }
+    ) => {
+      const preserveOther = Boolean(options?.preserveMetaAndOtherExercises);
+      if (!preserveOther) {
+        setMetaTitle(loaded.workout.title);
+        setMetaDate(loaded.workout.workout_date);
+        setMetaDurationText(
+          loaded.workout.duration_min !== null ? String(loaded.workout.duration_min) : ''
+        );
+        setMetaNotes(loaded.workout.notes ?? '');
+      }
 
-    const nextDrafts: Record<string, SetDraft[]> = {};
-    for (const group of loaded.exercises) {
-      nextDrafts[group.exerciseId] = group.sets.map((s) => ({
-        localKey: s.id,
-        weightText: s.weight_kg !== null ? formatDecimalDe(s.weight_kg) : '',
-        repsText: String(s.reps),
-        rpeText: s.rpe !== null ? formatDecimalDe(s.rpe) : '',
-        setType: s.set_type,
-        notes: s.notes ?? '',
-      }));
-    }
-    setDraftsByExercise(nextDrafts);
-  }, []);
+      const mapGroupToDrafts = (group: StrengthWorkoutWithSets['exercises'][number]): SetDraft[] =>
+        group.sets.map((s) => ({
+          localKey: s.id,
+          weightText: s.weight_kg !== null ? formatDecimalDe(s.weight_kg) : '',
+          repsText: String(s.reps),
+          rpeText: s.rpe !== null ? formatDecimalDe(s.rpe) : '',
+          setType: s.set_type,
+          notes: s.notes ?? '',
+        }));
 
-  const loadWorkout = useCallback(async () => {
-    if (!workoutId || inFlightLoadRef.current) return;
-    inFlightLoadRef.current = true;
-    setIsLoading(true);
-    setErrorMessage(null);
-    try {
-      const loaded = await fetchStrengthWorkoutWithSets(workoutId);
-      setData(loaded);
-      if (loaded) {
-        syncDraftsFromData(loaded);
+      if (!preserveOther) {
+        const nextDrafts: Record<string, SetDraft[]> = {};
+        for (const group of loaded.exercises) {
+          nextDrafts[group.exerciseId] = mapGroupToDrafts(group);
+        }
+        setDraftsByExercise(nextDrafts);
+        return;
+      }
+
+      // Bei gezieltem Speichern/Aendern einer Uebung: ungespeicherte Entwuerfe anderer Uebungen bewahren!
+      setDraftsByExercise((prev) => {
+        const nextDrafts: Record<string, SetDraft[]> = {};
+        for (const group of loaded.exercises) {
+          const shouldSyncFromDb =
+            options?.syncedExerciseId === group.exerciseId || !(group.exerciseId in prev);
+          nextDrafts[group.exerciseId] = shouldSyncFromDb
+            ? mapGroupToDrafts(group)
+            : prev[group.exerciseId];
+        }
+        return nextDrafts;
+      });
+    },
+    []
+  );
+
+  const loadWorkout = useCallback(
+    async (options?: { preserveMetaAndOtherExercises?: boolean; syncedExerciseId?: string }) => {
+      if (!workoutId || inFlightLoadRef.current) return;
+      inFlightLoadRef.current = true;
+      setIsLoading(true);
+      setErrorMessage(null);
+      try {
+        const loaded = await fetchStrengthWorkoutWithSets(workoutId);
+        setData(loaded);
+        if (loaded) {
+          syncDraftsFromData(loaded, options);
 
         // Fruehere Workouts fuer echten Vorwert je Uebung laden (max. 12 juengste)
         const recent = await fetchStrengthWorkouts({ limit: 15 }).catch(() => []);
@@ -288,7 +318,10 @@ export default function StrengthWorkoutDetailAndEditorScreen() {
           },
         ],
       });
-      await loadWorkout();
+      await loadWorkout({
+        preserveMetaAndOtherExercises: true,
+        syncedExerciseId: exercise.id,
+      });
       setIsEditing(true);
       setInfoMessage(`„${exercise.name}“ wurde hinzugefügt.`);
     } catch (err) {
@@ -392,7 +425,10 @@ export default function StrengthWorkoutDetailAndEditorScreen() {
         exerciseOrder,
         sets: parsedSets,
       });
-      await loadWorkout();
+      await loadWorkout({
+        preserveMetaAndOtherExercises: true,
+        syncedExerciseId: exerciseId,
+      });
       setInfoMessage('Sätze wurden gespeichert.');
     } catch (err) {
       setErrorMessage(
@@ -410,7 +446,7 @@ export default function StrengthWorkoutDetailAndEditorScreen() {
       setErrorMessage(null);
       try {
         await removeExerciseFromWorkout(data.workout.id, exerciseId);
-        await loadWorkout();
+        await loadWorkout({ preserveMetaAndOtherExercises: true });
         setInfoMessage(`„${exerciseName}“ wurde aus dem Workout entfernt.`);
       } catch (err) {
         setErrorMessage(
@@ -447,7 +483,7 @@ export default function StrengthWorkoutDetailAndEditorScreen() {
     setErrorMessage(null);
     try {
       await reorderWorkoutExercises(data.workout.id, orderedIds);
-      await loadWorkout();
+      await loadWorkout({ preserveMetaAndOtherExercises: true });
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Reihenfolge konnte nicht geändert werden.'
@@ -730,7 +766,11 @@ export default function StrengthWorkoutDetailAndEditorScreen() {
                 <>
                   <Text style={styles.workoutTitle}>{data.workout.title}</Text>
                   <Text style={styles.workoutSub}>
-                    {formatStrengthDate(data.workout.workout_date)} · Dauer:{' '}
+                    {formatStrengthDate(data.workout.workout_date)}
+                    {formatStrengthStartTimeVienna(data.workout.started_at)
+                      ? ` · ${formatStrengthStartTimeVienna(data.workout.started_at)} Uhr`
+                      : ''}
+                    {' · Dauer: '}
                     {formatStrengthDuration(data.workout.duration_min)}
                   </Text>
                   {data.workout.notes && (

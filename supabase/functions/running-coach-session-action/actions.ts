@@ -14,6 +14,10 @@ import {
   type WorkoutIntensity,
   type WorkoutType,
 } from '../_shared/coach-rules.ts';
+import {
+  loadServerRecoveryContext,
+  type ServerRecoveryContextResult,
+} from '../_shared/recovery-context.ts';
 import { GEMINI_MODEL } from '../running-coach-generate/gemini.ts';
 
 export type SessionActionType =
@@ -78,6 +82,11 @@ export interface SessionActionDependencies {
   userId: string;
   request: SessionActionRequest;
   now?: Date;
+  loadRecoveryFn?: (
+    adminClient: SupabaseClient,
+    userId: string,
+    todayIso: string
+  ) => Promise<ServerRecoveryContextResult>;
 }
 
 const UUID_OR_ID_RE = /^[a-zA-Z0-9_-]{3,80}$/;
@@ -271,7 +280,14 @@ export async function executeSessionAction(
     case 'undo_manual_completion':
       return handleUndoManualCompletion(adminClient, userId, request, todayVienna);
     case 'accept_adaptation':
-      return handleAcceptAdaptation(adminClient, userId, request, todayVienna, nowIso);
+      return handleAcceptAdaptation(
+        adminClient,
+        userId,
+        request,
+        todayVienna,
+        nowIso,
+        deps.loadRecoveryFn ?? loadServerRecoveryContext
+      );
     case 'reject_adaptation':
       return handleRejectAdaptation(adminClient, userId, request, nowIso);
   }
@@ -542,7 +558,12 @@ async function handleAcceptAdaptation(
   userId: string,
   req: AcceptAdaptationRequest,
   todayVienna: string,
-  nowIso: string
+  nowIso: string,
+  loadRecoveryFn: (
+    adminClient: SupabaseClient,
+    userId: string,
+    todayIso: string
+  ) => Promise<ServerRecoveryContextResult> = loadServerRecoveryContext
 ): Promise<SessionActionResult> {
   const { data: adaptationRow, error: fetchErr } = await adminClient
     .from('training_plan_adaptations')
@@ -641,6 +662,35 @@ async function handleAcceptAdaptation(
     ? Number(weekRow.target_weekly_km ?? 0)
     : weekSessions.reduce((s, item) => s + item.targetDistanceKm, 0);
 
+  // Aktuellen Live-Recovery-, Schmerz- und Krankheitskontext erneut pruefen (Sicherheits-Guardrail, Fail-Closed!)
+  let recoveryResult: ServerRecoveryContextResult | null = null;
+  try {
+    recoveryResult = await loadRecoveryFn(adminClient, userId, todayVienna);
+  } catch (recoveryErr) {
+    console.error(
+      '[running-coach-session-action] Recovery-Kontext fuer accept_adaptation nicht ladbar:',
+      recoveryErr instanceof Error ? recoveryErr.message : String(recoveryErr)
+    );
+    throw new ActionHttpError(
+      503,
+      'recovery_context_unavailable',
+      'Aktueller Recovery-Kontext konnte nicht geladen werden. Anpassung wurde aus Sicherheitsgruenden nicht uebernommen.'
+    );
+  }
+
+  if (
+    !recoveryResult ||
+    !recoveryResult.context ||
+    !recoveryResult.context.checkIn ||
+    !recoveryResult.context.safetyOverride
+  ) {
+    throw new ActionHttpError(
+      503,
+      'recovery_context_unavailable',
+      'Aktueller Recovery-Kontext ist unvollstaendig. Anpassung wurde aus Sicherheitsgruenden nicht uebernommen.'
+    );
+  }
+
   const guardrailCheck = validateAdaptationProposal({
     todayVienna,
     weekSessions,
@@ -653,6 +703,7 @@ async function handleAcceptAdaptation(
         : null,
     triggerType: String(adaptationRow.trigger_type) as AdaptationTriggerType,
     candidateChanges,
+    recovery: recoveryResult.context,
   });
 
   if (!guardrailCheck.isValid) {

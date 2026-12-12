@@ -7,8 +7,10 @@ import {
   type RaceBenchmarkInput,
 } from '../_shared/coach-rules.ts';
 import {
+  isAmazfitHealthRow,
   loadServerRecoveryContext,
   type CoachRecoveryContext,
+  type DailyHealthMetricRow,
 } from '../_shared/recovery-context.ts';
 
 export type GoalType = '5k' | '10k' | 'half_marathon' | 'marathon' | 'general_fitness';
@@ -229,12 +231,13 @@ export async function loadCoachInputContext(
       adminClient
         .from('daily_health_metrics')
         .select(
-          'metric_date, resting_hr_bpm, hr_avg_bpm, sleep_total_minutes, sleep_score, stress_avg, spo2_avg_pct, steps, vo2_max, training_load, full_recovery_time_raw, hrv_rmssd_ms'
+          'metric_date, resting_hr_bpm, hr_avg_bpm, sleep_total_minutes, sleep_score, stress_avg, spo2_avg_pct, steps, vo2_max, training_load, full_recovery_time_raw, hrv_rmssd_ms, data_sources, snapshot_count, last_snapshot_id'
         )
         .eq('user_id', userId)
         .gte('metric_date', healthSinceIso)
+        .lte('metric_date', todayIso)
         .order('metric_date', { ascending: false })
-        .limit(MAX_HEALTH_DAYS_FETCH),
+        .limit(MAX_HEALTH_DAYS_FETCH * 2),
       loadServerRecoveryContext(adminClient, userId, todayIso),
     ]);
 
@@ -282,7 +285,35 @@ export async function loadCoachInputContext(
 
   const activities = activitiesRes.data ?? [];
   const raceActivitiesRaw = raceActivitiesRes.data ?? [];
-  const healthRows = healthRes.data ?? [];
+  // Strava-only-Zeilen strikt herausfiltern (identisch zu recovery-context.ts & running-coach-evaluate)
+  const healthRows = (healthRes.data ?? [])
+    .filter((row) =>
+      isAmazfitHealthRow({
+        metric_date: String(row.metric_date ?? ''),
+        resting_hr_bpm: row.resting_hr_bpm ?? null,
+        hr_avg_bpm: row.hr_avg_bpm ?? null,
+        sleep_total_minutes: row.sleep_total_minutes ?? null,
+        sleep_score: row.sleep_score ?? null,
+        sleep_deep_minutes: null,
+        sleep_rem_minutes: null,
+        sleep_light_minutes: null,
+        sleep_wake_minutes: null,
+        stress_avg: row.stress_avg ?? null,
+        stress_latest: null,
+        spo2_avg_pct: row.spo2_avg_pct ?? null,
+        spo2_min_pct: null,
+        spo2_latest_pct: null,
+        steps: row.steps ?? null,
+        vo2_max: row.vo2_max ?? null,
+        training_load: row.training_load ?? null,
+        full_recovery_time_raw: row.full_recovery_time_raw ?? null,
+        hrv_rmssd_ms: row.hrv_rmssd_ms ?? null,
+        data_sources: Array.isArray(row.data_sources) ? (row.data_sources as string[]) : [],
+        snapshot_count: typeof row.snapshot_count === 'number' ? row.snapshot_count : 0,
+        last_snapshot_id: typeof row.last_snapshot_id === 'string' ? row.last_snapshot_id : null,
+      } as DailyHealthMetricRow)
+    )
+    .slice(0, MAX_HEALTH_DAYS_FETCH);
 
   // Verifizierte 10-km- & Halbmarathon-Wettkampfergebnisse (streng nur workout_type === 1, elapsed_time_sec, <= 24 Wochen)
   const raceBenchmarks = extractVerifiedRaceBenchmarks(

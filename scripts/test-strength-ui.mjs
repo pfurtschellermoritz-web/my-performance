@@ -360,6 +360,35 @@ test('12. Letzter Trainingswert ohne kuenstlichen Fortschritt, Navigation (5 Tab
   assert.match(layoutSrc, /name="strength\/templates"/);
 });
 
+test('13. Regression: Manuelle Startzeit speichert Europe/Vienna-Offset (MEZ/MESZ) & rechnet korrekt zurueck', () => {
+  // Winterzeit (MEZ = +01:00)
+  const winterIso = vm.buildViennaStartedAtIso('2026-12-09', '17:30');
+  assert.equal(winterIso, '2026-12-09T17:30:00+01:00');
+  assert.equal(vm.formatStrengthStartTimeVienna(winterIso), '17:30');
+  // Auch wenn PostgreSQL als UTC zurueckliefert (16:30Z == 17:30 Wien)
+  assert.equal(vm.formatStrengthStartTimeVienna('2026-12-09T16:30:00+00:00'), '17:30');
+
+  // Sommerzeit (MESZ = +02:00)
+  const summerIso = vm.buildViennaStartedAtIso('2026-07-09', '17:30');
+  assert.equal(summerIso, '2026-07-09T17:30:00+02:00');
+  assert.equal(vm.formatStrengthStartTimeVienna(summerIso), '17:30');
+  assert.equal(vm.formatStrengthStartTimeVienna('2026-07-09T15:30:00+00:00'), '17:30');
+
+  // Leer & ungueltig
+  assert.strictEqual(vm.buildViennaStartedAtIso('2026-12-09', '  '), null);
+  assert.equal(vm.buildViennaStartedAtIso('2026-12-09', '25:99'), 'INVALID');
+
+  const newSrc = readSource('src/app/strength/new.tsx');
+  assert.match(newSrc, /buildViennaStartedAtIso/);
+});
+
+test('14. Regression: Speichern einer Uebung in strength/[id].tsx bewahrt Kopfdaten & andere Uebungs-Drafts', () => {
+  const detailSrc = readSource('src/app/strength/[id].tsx');
+  assert.match(detailSrc, /preserveMetaAndOtherExercises/);
+  assert.match(detailSrc, /syncedExerciseId:\s*exerciseId/);
+  assert.match(detailSrc, /formatStrengthStartTimeVienna/);
+});
+
 let failed = 0;
 for (const t of tests) {
   try {

@@ -137,6 +137,85 @@ export function formatStrengthDate(isoDate: string | null | undefined): string {
   return `${wd}, ${String(day).padStart(2, '0')}.${String(month).padStart(2, '0')}.${year}`;
 }
 
+const VIENNA_TZ = 'Europe/Vienna';
+
+function getViennaOffsetMinutesAtUtcMs(utcMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: VIENNA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(utcMs));
+
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtcMs = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour'),
+    get('minute'),
+    get('second')
+  );
+  return Math.round((asUtcMs - utcMs) / 60_000);
+}
+
+/**
+ * Baut aus einem lokalen Europe/Vienna-Datum (JJJJ-MM-TT) und einer Uhrzeit (HH:MM)
+ * einen eindeutigen ISO-8601-Zeitstempel mit exaktem MEZ/MESZ-Offset (+01:00 oder +02:00).
+ * Verhindert, dass PostgreSQL TIMESTAMPTZ offsetlose Eingaben faelschlich als UTC interpretiert.
+ */
+export function buildViennaStartedAtIso(
+  dateIso: string,
+  timeHHMM: string
+): string | null | 'INVALID' {
+  const trimmedTime = timeHHMM.trim();
+  if (!trimmedTime) return null;
+
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso.trim());
+  const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(trimmedTime);
+  if (!dateMatch || !timeMatch) return 'INVALID';
+
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+
+  // Zwei-Schritt-Fixpunkt fuer exakten CET/CEST-Offset (auch an Zeitumstellungstagen)
+  const wallAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const initialOffsetMin = getViennaOffsetMinutesAtUtcMs(wallAsUtcMs);
+  const resolvedUtcMs = wallAsUtcMs - initialOffsetMin * 60_000;
+  const finalOffsetMin = getViennaOffsetMinutesAtUtcMs(resolvedUtcMs);
+
+  const sign = finalOffsetMin >= 0 ? '+' : '-';
+  const absMin = Math.abs(finalOffsetMin);
+  const offH = String(Math.floor(absMin / 60)).padStart(2, '0');
+  const offM = String(absMin % 60).padStart(2, '0');
+
+  return `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${timeMatch[1]}:${timeMatch[2]}:00${sign}${offH}:${offM}`;
+}
+
+/**
+ * Formatiert einen gespeicherten ISO-Zeitstempel (`started_at`) als lokale Uhrzeit (HH:MM) in Europe/Vienna.
+ */
+export function formatStrengthStartTimeVienna(
+  startedAtIso: string | null | undefined
+): string | null {
+  if (!startedAtIso || typeof startedAtIso !== 'string') return null;
+  const parsed = Date.parse(startedAtIso.trim());
+  if (!Number.isFinite(parsed)) return null;
+  return new Intl.DateTimeFormat('de-AT', {
+    timeZone: VIENNA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(parsed));
+}
+
 export function formatDecimalDe(value: number): string {
   const rounded = Math.round(value * 100) / 100;
   return Number.isInteger(rounded)

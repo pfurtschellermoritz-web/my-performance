@@ -20,6 +20,7 @@ import {
 } from '@/constants/fitness-theme';
 import { useRecoveryData } from '@/context/recovery-data-context';
 import {
+  buildViennaStartedAtIso,
   formatStrengthDate,
   formatStrengthDuration,
   parsePositiveIntInput,
@@ -41,14 +42,6 @@ import {
 } from '@/services/strength';
 
 type StartMode = 'manual' | 'strava' | 'template';
-
-function buildOptionalStartedAtIso(dateIso: string, timeHHMM: string): string | null {
-  const trimmed = timeHHMM.trim();
-  if (!trimmed) return null;
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(trimmed);
-  if (!match) return 'INVALID';
-  return `${dateIso}T${match[1]}:${match[2]}:00`;
-}
 
 export default function NewStrengthWorkoutScreen() {
   const insets = useSafeAreaInsets();
@@ -121,7 +114,7 @@ export default function NewStrengthWorkoutScreen() {
       durationMin = parsedDur.value;
     }
 
-    const startedAtCandidate = buildOptionalStartedAtIso(workoutDate.trim(), startTimeText);
+    const startedAtCandidate = buildViennaStartedAtIso(workoutDate.trim(), startTimeText);
     if (startedAtCandidate === 'INVALID') {
       setErrorMessage('Startzeit bitte im Format HH:MM eingeben (z. B. 17:30) oder leer lassen.');
       return;

@@ -176,6 +176,7 @@ export type RecoveryConfidenceLevel = 'high' | 'medium' | 'limited' | 'insuffici
 export type RecoveryStatus = 'ready' | 'provisional' | 'insufficient_data';
 export type RecoveryZone = 'green' | 'yellow' | 'red' | 'unavailable';
 export type SafeTrainingIntensity = 'rest' | 'low' | 'moderate' | 'high' | 'unknown';
+export type RecoverySafetyReason = string;
 
 export interface RecoverySafetyOverride {
   active: boolean;
@@ -228,6 +229,8 @@ export interface RecoveryTrendResult {
   direction: RecoveryTrendDirection;
   trendNotice: string | null;
 }
+
+export type RecoveryTrendSummary = RecoveryTrendResult;
 
 // --- Mathematische Hilfsfunktionen ---
 

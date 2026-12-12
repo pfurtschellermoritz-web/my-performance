@@ -13,6 +13,8 @@
  * - Amazfit-Ermuedungssignale fuehren ausschliesslich zu bestaetigungspflichtigen Vorschlaegen.
  */
 
+import type { CoachRecoveryContext } from './recovery-context.ts';
+
 export const VIENNA_TIMEZONE = 'Europe/Vienna';
 
 export type GoalType = '5k' | '10k' | 'half_marathon' | 'marathon' | 'general_fitness';
@@ -623,7 +625,7 @@ export function selectMarathonTrainingMode(
   if (hasComplaintInNotes) reasons.push('Beschwerde-/Schonungshinweis im Laufprofil');
   if (hasRecoverySafetyOverride) {
     reasons.push(
-      recovery?.safetyOverride.reason ??
+      recovery?.safetyOverride.reasons[0] ??
         'aktiver Sicherheits-Override (Schmerz, Krankheit oder subjektive Erschoepfung)'
     );
   }
@@ -3922,32 +3924,48 @@ export function validateAdaptationProposal(
       }
     }
 
-    if (recovery && existing.sessionDate === todayVienna) {
+    if (recovery) {
       const ceiling = resolveRecoveryIntensityCeiling(recovery);
-      if (ceiling === 'rest' && sanitizedAfter.workoutType !== 'rest') {
-        rejectedReasons.push(
-          `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Bei Schmerzen oder Krankheitsgefuehl ist ausschliesslich ein Ruhetag (REST) zulaessig.`
-        );
-        continue;
-      }
-      if (
-        ceiling === 'low' &&
-        (WORKOUT_INTENSITY_RANK[sanitizedAfter.intensity] > WORKOUT_INTENSITY_RANK.low ||
-          sanitizedAfter.workoutType === 'tempo' ||
-          sanitizedAfter.workoutType === 'intervals')
-      ) {
-        rejectedReasons.push(
-          `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Maximal niedrige Intensitaet (LOW) zulaessig.`
-        );
-        continue;
-      }
-      if (
-        ceiling === 'moderate' &&
+      const daysAhead = diffDaysIso(existing.sessionDate, todayVienna);
+      if (daysAhead === 0) {
+        if (ceiling === 'rest' && sanitizedAfter.workoutType !== 'rest') {
+          rejectedReasons.push(
+            `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Bei Schmerzen oder Krankheitsgefuehl ist ausschliesslich ein Ruhetag (REST) zulaessig.`
+          );
+          continue;
+        }
+        if (
+          ceiling === 'low' &&
+          (WORKOUT_INTENSITY_RANK[sanitizedAfter.intensity] > WORKOUT_INTENSITY_RANK.low ||
+            sanitizedAfter.workoutType === 'tempo' ||
+            sanitizedAfter.workoutType === 'intervals')
+        ) {
+          rejectedReasons.push(
+            `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Maximal niedrige Intensitaet (LOW) zulaessig.`
+          );
+          continue;
+        }
+        if (
+          ceiling === 'moderate' &&
+          (WORKOUT_INTENSITY_RANK[sanitizedAfter.intensity] > WORKOUT_INTENSITY_RANK.moderate ||
+            sanitizedAfter.workoutType === 'intervals')
+        ) {
+          rejectedReasons.push(
+            `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Bei eingeschraenkter Aussagekraft (limited) ist maximal moderate Intensitaet (MODERATE) zulaessig.`
+          );
+          continue;
+        }
+      } else if (
+        // Kalendertags-Horizont daysAhead 0–2 (heute + naechste zwei Kalendertage, basierend auf diffDaysIso)
+        daysAhead >= 1 &&
+        daysAhead <= 2 &&
+        ceiling === 'rest' &&
         (WORKOUT_INTENSITY_RANK[sanitizedAfter.intensity] > WORKOUT_INTENSITY_RANK.moderate ||
-          sanitizedAfter.workoutType === 'intervals')
+          sanitizedAfter.workoutType === 'intervals' ||
+          sanitizedAfter.workoutType === 'tempo')
       ) {
         rejectedReasons.push(
-          `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Bei eingeschraenkter Aussagekraft (limited) ist maximal moderate Intensitaet (MODERATE) zulaessig.`
+          `Sicherheitsregel fuer ${existing.sessionDate} verletzt: Bei akuten Schmerzen oder Krankheitsgefuehl heute ist eine harte/intensive Einheit in den naechsten zwei Kalendertagen (daysAhead 1–2) nicht zulaessig.`
         );
         continue;
       }
@@ -4232,7 +4250,7 @@ export interface QualityWorkoutReadinessInput {
   targetRunDays: number;
   history: {
     avgWeeklyRunKm4Weeks: number;
-    longestRunKmLast8Weeks: number;
+    longestRunKmLast8Weeks: number | null;
     runsLast28Days: number;
   };
   experienceLevel?: ExperienceLevel;
@@ -4369,7 +4387,7 @@ export function evaluateQualityWorkoutReadiness(
   const hasSufficientBase =
     effectiveRecentWeeklyKm >= 25.0 &&
     effectiveRecentRunsPerWeek >= 2.75 &&
-    input.history.longestRunKmLast8Weeks >= 12.0;
+    (input.history.longestRunKmLast8Weeks ?? 0) >= 12.0;
 
   if (input.phase === 'base' && (input.experienceLevel === 'beginner' || !hasSufficientBase)) {
     return {
@@ -5961,6 +5979,7 @@ export interface ComputeAdaptedNewWeekInput {
     targetRunDays: number;
     targetLongRunKm: number | null;
     focusSummary: string;
+    diagnosticTest?: 'half_marathon_test' | string | null;
   };
   previousWeeks: PreviousWeekPerformanceSummary[];
   fatigueAnalysis: AmazfitFatigueAnalysis | null;
@@ -6387,7 +6406,7 @@ export function computeAdaptedNewWeekTargets(
       (trainingMode.safetyOverrideActive || trainingMode.multiDayFatigueDetected)) ||
       recovery?.safetyOverride.active
   );
-  if (isConservativeDynamic && plannedWeek.weekType !== 'race') {
+  if (isConservativeDynamic) {
     const isHardOverride = Boolean(trainingMode?.safetyOverrideActive || recovery?.safetyOverride.active);
     if (plannedWeek.weekType === 'recovery') {
       const capRecLr = isHardOverride ? 14.0 : 16.0;

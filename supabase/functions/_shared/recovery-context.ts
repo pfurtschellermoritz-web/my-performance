@@ -243,31 +243,31 @@ function isMissingTableError(error: { code?: string; message?: string } | null):
  */
 export function hasAnyHealthMetricValue(row: DailyHealthMetricRow): boolean {
   return (
-    row.resting_hr_bpm !== null ||
-    (row.hr_avg_bpm ?? null) !== null ||
-    (row.hr_min_bpm ?? null) !== null ||
-    (row.hr_max_bpm ?? null) !== null ||
+    row.resting_hr_bpm != null ||
+    row.hr_avg_bpm != null ||
+    row.hr_min_bpm != null ||
+    row.hr_max_bpm != null ||
     (row.hr_sample_count ?? 0) > 0 ||
-    row.sleep_total_minutes !== null ||
-    row.sleep_score !== null ||
-    row.sleep_deep_minutes !== null ||
-    row.sleep_rem_minutes !== null ||
-    row.sleep_light_minutes !== null ||
-    row.sleep_wake_minutes !== null ||
-    row.stress_avg !== null ||
-    (row.stress_max ?? null) !== null ||
-    row.stress_latest !== null ||
+    row.sleep_total_minutes != null ||
+    row.sleep_score != null ||
+    row.sleep_deep_minutes != null ||
+    row.sleep_rem_minutes != null ||
+    row.sleep_light_minutes != null ||
+    row.sleep_wake_minutes != null ||
+    row.stress_avg != null ||
+    row.stress_max != null ||
+    row.stress_latest != null ||
     (row.stress_sample_count ?? 0) > 0 ||
-    row.spo2_avg_pct !== null ||
-    row.spo2_min_pct !== null ||
-    row.spo2_latest_pct !== null ||
+    row.spo2_avg_pct != null ||
+    row.spo2_min_pct != null ||
+    row.spo2_latest_pct != null ||
     (row.spo2_sample_count ?? 0) > 0 ||
-    (row.steps ?? null) !== null ||
-    (row.calories_kcal ?? null) !== null ||
-    (row.vo2_max ?? null) !== null ||
-    row.training_load !== null ||
-    (row.full_recovery_time_raw ?? null) !== null ||
-    (row.hrv_rmssd_ms ?? null) !== null
+    row.steps != null ||
+    row.calories_kcal != null ||
+    row.vo2_max != null ||
+    row.training_load != null ||
+    row.full_recovery_time_raw != null ||
+    row.hrv_rmssd_ms != null
   );
 }
 
@@ -437,7 +437,7 @@ export function buildServerCoachRecoveryContext(
         latestBpm: todayHealth?.resting_hr_bpm ?? null,
         baselineStatus: evaluation.baselines.restingHr.status,
         baselineBpm: evaluation.baselines.restingHr.baselineValue,
-        madBpm: evaluation.baselines.restingHr.madValue,
+        madBpm: evaluation.baselines.restingHr.mad,
         deviationBpm: rhrF?.deviationValue ?? null,
       },
       trainingLoad: {
@@ -747,8 +747,15 @@ export async function loadLatestRecoveryInputUpdatedAt(
           hr_avg_bpm: toNullableNumber(r.hr_avg_bpm),
           sleep_total_minutes: toNullableNumber(r.sleep_total_minutes),
           sleep_score: toNullableNumber(r.sleep_score),
+          sleep_deep_minutes: null,
+          sleep_rem_minutes: null,
+          sleep_light_minutes: null,
+          sleep_wake_minutes: null,
           stress_avg: toNullableNumber(r.stress_avg),
+          stress_latest: null,
           spo2_avg_pct: toNullableNumber(r.spo2_avg_pct),
+          spo2_min_pct: null,
+          spo2_latest_pct: null,
           steps: toNullableNumber(r.steps),
           calories_kcal: toNullableNumber(r.calories_kcal),
           vo2_max: toNullableNumber(r.vo2_max),
