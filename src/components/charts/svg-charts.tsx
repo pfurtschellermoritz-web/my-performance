@@ -95,8 +95,7 @@ export function SvgProgressRing({
             strokeDashoffset={strokeDashoffset}
             strokeLinecap={fullFrame ? 'butt' : 'round'}
             fill="none"
-            rotation={-90}
-            origin={`${center}, ${center}`}
+            transform={`rotate(-90 ${center} ${center})`}
           />
         )}
       </Svg>

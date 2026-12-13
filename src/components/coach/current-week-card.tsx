@@ -477,7 +477,7 @@ export function CurrentWeekCard({
   );
 }
 
-const useStyles = createThemedStyles((FitnessColors) => ({
+const useStyles = createThemedStyles((FitnessColors, isDark) => ({
   weekHeaderMeta: {
     gap: 4,
   },
@@ -511,7 +511,7 @@ const useStyles = createThemedStyles((FitnessColors) => ({
     gap: 10,
   },
   dayCard: {
-    backgroundColor: FitnessColors.surfaceElevated,
+    backgroundColor: isDark ? FitnessColors.surfaceElevated : FitnessColors.surface,
     borderRadius: FitnessRadius.md,
     borderWidth: 1,
     borderColor: FitnessColors.border,
@@ -522,8 +522,8 @@ const useStyles = createThemedStyles((FitnessColors) => ({
     borderColor: FitnessColors.recoveryGreenBorder,
   },
   dayCardPast: {
-    backgroundColor: '#0E1218',
-    borderColor: '#1B222D',
+    backgroundColor: isDark ? '#0E1218' : FitnessColors.surfaceElevated,
+    borderColor: isDark ? '#1B222D' : FitnessColors.border,
   },
   dayCardRest: {
     opacity: 0.88,

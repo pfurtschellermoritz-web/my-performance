@@ -6,10 +6,13 @@ import {
   type TabTriggerSlotProps,
   type TabListProps,
 } from 'expo-router/ui';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FitnessRadius, FitnessSpacing } from '@/constants/fitness-theme';
 import { createThemedStyles } from '@/context/theme-context';
+
+const COMPACT_BREAKPOINT_PX = 440;
 
 export default function AppTabs() {
   return (
@@ -40,10 +43,33 @@ export default function AppTabs() {
 
 function WebTabButton({ children, isFocused, ref: _ref, ...props }: TabTriggerSlotProps) {
   const styles = useStyles();
+  const { width } = useWindowDimensions();
+  const isCompact = width < COMPACT_BREAKPOINT_PX;
+
   return (
-    <Pressable {...props} style={({ pressed }) => [styles.tabButton, pressed && styles.pressed]}>
-      <View style={[styles.tabPill, isFocused && styles.tabPillActive]}>
-        <Text style={[styles.tabText, isFocused && styles.tabTextActive]}>{children}</Text>
+    <Pressable
+      {...props}
+      style={({ pressed }) => [
+        styles.tabButton,
+        !isCompact && styles.tabButtonDesktop,
+        pressed && styles.pressed,
+      ]}>
+      <View
+        style={[
+          styles.tabPill,
+          isCompact && styles.tabPillCompact,
+          isFocused && styles.tabPillActive,
+        ]}>
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="clip"
+          style={[
+            styles.tabText,
+            isCompact && styles.tabTextCompact,
+            isFocused && styles.tabTextActive,
+          ]}>
+          {children}
+        </Text>
       </View>
     </Pressable>
   );
@@ -51,9 +77,36 @@ function WebTabButton({ children, isFocused, ref: _ref, ...props }: TabTriggerSl
 
 function WebTabBar(props: TabListProps) {
   const styles = useStyles();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const isCompact = width < COMPACT_BREAKPOINT_PX;
+
+  const safeBottomPadding =
+    insets.bottom > 0
+      ? Math.max(insets.bottom, isCompact ? 10 : FitnessSpacing.md)
+      : (`max(${isCompact ? 10 : FitnessSpacing.md}px, env(safe-area-inset-bottom))` as unknown as number);
+  const safeLeftPadding =
+    insets.left > 0
+      ? Math.max(insets.left, isCompact ? 6 : FitnessSpacing.lg)
+      : (`max(${isCompact ? 6 : FitnessSpacing.lg}px, env(safe-area-inset-left))` as unknown as number);
+  const safeRightPadding =
+    insets.right > 0
+      ? Math.max(insets.right, isCompact ? 6 : FitnessSpacing.lg)
+      : (`max(${isCompact ? 6 : FitnessSpacing.lg}px, env(safe-area-inset-right))` as unknown as number);
+
   return (
-    <View {...props} style={styles.barWrapper}>
-      <View style={styles.barInner}>{props.children}</View>
+    <View
+      {...props}
+      style={[
+        styles.barWrapper,
+        isCompact && styles.barWrapperCompact,
+        {
+          paddingBottom: safeBottomPadding,
+          paddingLeft: safeLeftPadding,
+          paddingRight: safeRightPadding,
+        },
+      ]}>
+      <View style={[styles.barInner, isCompact && styles.barInnerCompact]}>{props.children}</View>
     </View>
   );
 }
@@ -65,11 +118,16 @@ const useStyles = createThemedStyles((FitnessColors) => ({
     left: 0,
     right: 0,
     paddingHorizontal: FitnessSpacing.lg,
-    paddingVertical: FitnessSpacing.md,
+    paddingTop: FitnessSpacing.md,
+    paddingBottom: FitnessSpacing.md,
     backgroundColor: FitnessColors.tabBarBackground,
     borderTopWidth: 1,
     borderTopColor: FitnessColors.tabBarBorder,
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  barWrapperCompact: {
+    paddingTop: 8,
   },
   barInner: {
     flexDirection: 'row',
@@ -79,9 +137,18 @@ const useStyles = createThemedStyles((FitnessColors) => ({
     maxWidth: 680,
     gap: 6,
   },
+  barInnerCompact: {
+    justifyContent: 'space-between',
+    gap: 2,
+  },
   tabButton: {
-    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 40,
+    flexShrink: 1,
+  },
+  tabButtonDesktop: {
+    flex: 1,
   },
   pressed: {
     opacity: 0.75,
@@ -90,6 +157,12 @@ const useStyles = createThemedStyles((FitnessColors) => ({
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: FitnessRadius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabPillCompact: {
+    paddingVertical: 8,
+    paddingHorizontal: 7,
   },
   tabPillActive: {
     backgroundColor: FitnessColors.recoveryGreenSoft,
@@ -98,6 +171,10 @@ const useStyles = createThemedStyles((FitnessColors) => ({
     fontSize: 12,
     fontWeight: '600',
     color: FitnessColors.tabInactive,
+  },
+  tabTextCompact: {
+    fontSize: 11,
+    letterSpacing: -0.2,
   },
   tabTextActive: {
     color: FitnessColors.tabActive,
